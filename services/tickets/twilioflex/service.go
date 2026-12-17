@@ -189,6 +189,36 @@ func (s *service) Open(session flows.Session, topic *flows.Topic, body string, a
 		}
 	}
 
+	// Flex agent closes fire onChannelStatusUpdated on the Interaction webhook, not only
+	// Conversations onConversationStateUpdated. Register a per-ticket Interaction webhook.
+	config, trace, err := s.client.FetchConfiguration()
+	if trace != nil {
+		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to fetch twilio flex configuration")
+	}
+	if config.FlexInstanceSid == "" {
+		return nil, errors.New("twilio flex configuration missing flex_instance_sid")
+	}
+
+	interactionWebhook, trace, err := s.client.CreateInteractionWebhook(config.FlexInstanceSid, &CreateInteractionWebhookParams{
+		Type:          "interaction",
+		WebhookUrl:    callbackURL,
+		WebhookMethod: "POST",
+		WebhookEvents: []string{"onChannelStatusUpdated"},
+		FriendlyName:  fmt.Sprintf("mailroom-ticket-%s", ticket.UUID()),
+	})
+	if trace != nil {
+		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create twilio flex interaction webhook")
+	}
+	if interactionWebhook.Ttid == "" {
+		return nil, errors.New("twilio flex interaction webhook response missing ttid")
+	}
+
 	interaction, trace, err := s.client.CreateInteraction(&CreateInteractionParams{
 		Channel: InteractionChannelParams{
 			Type:        "chat",
@@ -205,6 +235,7 @@ func (s *service) Open(session flows.Session, topic *flows.Topic, body string, a
 				Attributes:            taskAttributes,
 			},
 		},
+		WebhookTtids: []string{interactionWebhook.Ttid},
 	})
 	if trace != nil {
 		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))

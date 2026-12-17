@@ -120,6 +120,51 @@ func TestCreateConversationWebhook(t *testing.T) {
 	assert.Equal(t, "CH6442c09c93ba4d13966fa42e9b78f620", webhook.ConversationSid)
 }
 
+func TestFetchConfiguration(t *testing.T) {
+	defer httpx.SetRequestor(httpx.DefaultRequestor)
+	httpx.SetRequestor(httpx.NewMockRequestor(map[string][]httpx.MockResponse{
+		"https://flex-api.twilio.com/v1/Configuration": {
+			httpx.MockConnectionError,
+			httpx.NewMockResponse(200, nil, `{"account_sid":"AC81d44315e19273181bdaefac12cd3c12","flex_instance_sid":"GO11111111111111111111111111111111"}`),
+		},
+	}))
+
+	client := twilioflex.NewClient(http.DefaultClient, nil, authToken, accountSid, serviceSid, workspaceSid, workflowSid, flexFlowSid)
+	_, _, err := client.FetchConfiguration()
+	assert.EqualError(t, err, "unable to connect to server")
+
+	config, _, err := client.FetchConfiguration()
+	assert.NoError(t, err)
+	assert.Equal(t, "GO11111111111111111111111111111111", config.FlexInstanceSid)
+}
+
+func TestCreateInteractionWebhook(t *testing.T) {
+	instanceSid := "GO11111111111111111111111111111111"
+	defer httpx.SetRequestor(httpx.DefaultRequestor)
+	httpx.SetRequestor(httpx.NewMockRequestor(map[string][]httpx.MockResponse{
+		fmt.Sprintf("https://flex-api.twilio.com/v1/Instances/%s/InteractionWebhooks", instanceSid): {
+			httpx.MockConnectionError,
+			httpx.NewMockResponse(201, nil, `{"ttid":"flex_interactionwebhook_test123","type":"interaction"}`),
+		},
+	}))
+
+	client := twilioflex.NewClient(http.DefaultClient, nil, authToken, accountSid, serviceSid, workspaceSid, workflowSid, flexFlowSid)
+	params := &twilioflex.CreateInteractionWebhookParams{
+		Type:          "interaction",
+		WebhookUrl:    "https://example.com/callback",
+		WebhookMethod: "POST",
+		WebhookEvents: []string{"onChannelStatusUpdated"},
+		FriendlyName:  "test",
+	}
+
+	_, _, err := client.CreateInteractionWebhook(instanceSid, params)
+	assert.EqualError(t, err, "unable to connect to server")
+
+	webhook, _, err := client.CreateInteractionWebhook(instanceSid, params)
+	assert.NoError(t, err)
+	assert.Equal(t, "flex_interactionwebhook_test123", webhook.Ttid)
+}
+
 func TestCreateInteraction(t *testing.T) {
 	defer httpx.SetRequestor(httpx.DefaultRequestor)
 	httpx.SetRequestor(httpx.NewMockRequestor(map[string][]httpx.MockResponse{

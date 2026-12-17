@@ -148,6 +148,37 @@ func (c *Client) CreateConversationWebhook(conversationSid string, params *Creat
 	return response, trace, nil
 }
 
+// FetchConfiguration fetches Flex Configuration (includes flex_instance_sid).
+func (c *Client) FetchConfiguration() (*FlexConfiguration, *httpx.Trace, error) {
+	response := &FlexConfiguration{}
+	trace, err := c.get("https://flex-api.twilio.com/v1/Configuration", url.Values{}, response)
+	if err != nil {
+		return nil, trace, err
+	}
+	return response, trace, nil
+}
+
+// CreateInteractionWebhook registers an Interaction webhook (per-interaction or global).
+func (c *Client) CreateInteractionWebhook(instanceSid string, params *CreateInteractionWebhookParams) (*InteractionWebhook, *httpx.Trace, error) {
+	requestURL := fmt.Sprintf("https://flex-api.twilio.com/v1/Instances/%s/InteractionWebhooks", instanceSid)
+	response := &InteractionWebhook{}
+	data := url.Values{
+		"Type":          []string{params.Type},
+		"WebhookUrl":    []string{params.WebhookUrl},
+		"WebhookMethod": []string{params.WebhookMethod},
+		"FriendlyName":  []string{params.FriendlyName},
+	}
+	for _, event := range params.WebhookEvents {
+		data.Add("WebhookEvents", event)
+	}
+	data = removeEmpties(data)
+	trace, err := c.post(requestURL, data, response)
+	if err != nil {
+		return nil, trace, err
+	}
+	return response, trace, nil
+}
+
 // CreateInteraction creates a Flex Interaction bound to a conversation.
 func (c *Client) CreateInteraction(params *CreateInteractionParams) (*Interaction, *httpx.Trace, error) {
 	requestURL := "https://flex-api.twilio.com/v1/Interactions"
@@ -165,6 +196,11 @@ func (c *Client) CreateInteraction(params *CreateInteractionParams) (*Interactio
 	data := url.Values{
 		"Channel": []string{string(channelJSON)},
 		"Routing": []string{string(routingJSON)},
+	}
+	for _, ttid := range params.WebhookTtids {
+		if ttid != "" {
+			data.Add("WebhookTtid", ttid)
+		}
 	}
 	trace, err := c.post(requestURL, data, response)
 	if err != nil {
@@ -353,8 +389,33 @@ type InteractionRoutingProperties struct {
 }
 
 type CreateInteractionParams struct {
-	Channel InteractionChannelParams
-	Routing InteractionRoutingParams
+	Channel      InteractionChannelParams
+	Routing      InteractionRoutingParams
+	WebhookTtids []string
+}
+
+// FlexConfiguration is a subset of GET /v1/Configuration.
+type FlexConfiguration struct {
+	AccountSid      string `json:"account_sid,omitempty"`
+	FlexInstanceSid string `json:"flex_instance_sid,omitempty"`
+}
+
+type CreateInteractionWebhookParams struct {
+	Type          string
+	WebhookUrl    string
+	WebhookMethod string
+	WebhookEvents []string
+	FriendlyName  string
+}
+
+// InteractionWebhook is returned when registering an Interaction webhook.
+type InteractionWebhook struct {
+	Ttid          string   `json:"ttid,omitempty"`
+	AccountSid    string   `json:"account_sid,omitempty"`
+	InstanceSid   string   `json:"instance_sid,omitempty"`
+	WebhookUrl    string   `json:"webhook_url,omitempty"`
+	WebhookEvents []string `json:"webhook_events,omitempty"`
+	Type          string   `json:"type,omitempty"`
 }
 
 // Interaction is a Flex Interaction resource.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi"
@@ -48,6 +49,10 @@ type eventCallbackRequest struct {
 	MediaFilename    string     `form:"MediaFilename"`
 	StateFrom        string     `form:"StateFrom"`
 	StateTo          string     `form:"StateTo"`
+	// Flex Interaction webhook fields (onChannelStatusUpdated)
+	InteractionSid  string `form:"InteractionSid"`
+	ChannelStatus   string `form:"ChannelStatus"`
+	MediaChannelSid string `form:"MediaChannelSid"`
 }
 
 type callbackMedia struct {
@@ -136,7 +141,16 @@ func handleEventCallback(ctx context.Context, rt *runtime.Runtime, r *http.Reque
 			return err, http.StatusBadRequest, nil
 		}
 	case "onConversationStateUpdated":
+		// Backup path: Conversation moved to inactive/closed (e.g. inactivity timer).
 		if request.StateTo == "inactive" || request.StateTo == "closed" {
+			err = tickets.Close(ctx, rt, oa, ticket, false, nil)
+			if err != nil {
+				return err, http.StatusBadRequest, nil
+			}
+		}
+	case "onChannelStatusUpdated":
+		// Primary Flex-side close: agent completes/closes the Interaction channel in Flex UI.
+		if strings.EqualFold(request.ChannelStatus, "closed") {
 			err = tickets.Close(ctx, rt, oa, ticket, false, nil)
 			if err != nil {
 				return err, http.StatusBadRequest, nil

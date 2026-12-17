@@ -106,7 +106,23 @@
     ]
   },
   {
-    "label": "close room if everything is correct",
+    "label": "close ticket when Flex Interaction channel is closed",
+    "method": "POST",
+    "path": "/mr/tickets/types/twilioflex/event_callback/07d1b73e-2e36-4c0a-9cb8-6baf714c09e4/$cathy_ticket_uuid$",
+    "body": "EventType=onChannelStatusUpdated&AccountSid=AC81d44315e19273181bdaefac12cd3c12&InstanceSid=GO11111111111111111111111111111111&InteractionSid=KD11111111111111111111111111111111&ChannelSid=UO22222222222222222222222222222222&MediaChannelSid=CH6442c09c93ba4d13966fa42e9b78f622&ChannelStatus=closed&MediaChannelType=chat",
+    "status": 200,
+    "response": {
+      "status": "handled"
+    },
+    "db_assertions": [
+      {
+        "query": "select count(*) from tickets_ticket where status = 'C'",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "label": "close ticket when Conversation state becomes inactive",
     "method": "POST",
     "path": "/mr/tickets/types/twilioflex/event_callback/07d1b73e-2e36-4c0a-9cb8-6baf714c09e4/$cathy_ticket_uuid$",
     "body": "EventType=onConversationStateUpdated&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&ConversationSid=CH6442c09c93ba4d13966fa42e9b78f622&AccountSid=AC81d44315e19273181bdaefac12cd3c12&StateFrom=active&StateTo=inactive&Reason=API&RetryCount=0&WebhookType=webhook&WebhookSid=WH2154dcf90a06454cb420923ac1d2253f",

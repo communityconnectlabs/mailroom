@@ -80,6 +80,20 @@ func TestOpenAndForward(t *testing.T) {
 			httpx.MockConnectionError,
 			httpx.NewMockResponse(201, nil, `{"sid":"IM4","body":"It's urgent","author":"10000"}`),
 		},
+		"https://flex-api.twilio.com/v1/Configuration": {
+			httpx.NewMockResponse(200, nil, `{
+				"account_sid": "AC81d44315e19273181bdaefac12cd3c12",
+				"flex_instance_sid": "GO11111111111111111111111111111111"
+			}`),
+		},
+		"https://flex-api.twilio.com/v1/Instances/GO11111111111111111111111111111111/InteractionWebhooks": {
+			httpx.NewMockResponse(201, nil, `{
+				"ttid": "flex_interactionwebhook_test123",
+				"type": "interaction",
+				"webhook_url": "https://mailroom.com/mr/tickets/types/twilioflex/event_callback/1234/4567",
+				"webhook_events": ["onChannelStatusUpdated"]
+			}`),
+		},
 		"https://flex-api.twilio.com/v1/Interactions": {
 			httpx.NewMockResponse(201, nil, fmt.Sprintf(`{
 				"sid": "%s",
@@ -196,7 +210,8 @@ func TestOpenAndForward(t *testing.T) {
 	assert.Equal(t, "General", ticket.Topic().Name())
 	assert.Equal(t, "Where are my cookies?", ticket.Body())
 	assert.Equal(t, twilioflex.FormatExternalID(conversationSid, interactionSid, interactionChannelSid), ticket.ExternalID())
-	assert.Equal(t, 7, len(logger.Logs))
+	// conversation + participant + conversation webhook + 3 history msgs + config + interaction webhook + interaction
+	assert.Equal(t, 9, len(logger.Logs))
 
 	dbTicket := models.NewTicket(ticket.UUID(), testdata.Org1.ID, testdata.Cathy.ID, testdata.Twilioflex.ID, ticket.ExternalID(), testdata.DefaultTopic.ID, "Where are my cookies?", models.NilUserID, map[string]interface{}{
 		"contact-uuid":    string(testdata.Cathy.UUID),
