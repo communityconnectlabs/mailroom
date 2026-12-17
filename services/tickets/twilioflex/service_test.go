@@ -123,7 +123,7 @@ func TestOpenAndForward(t *testing.T) {
 		ticketer,
 		map[string]string{},
 	)
-	assert.EqualError(t, err, "missing auth_token or account_sid or chat_service_sid or workspace_sid or workflow_sid in twilio flex config")
+	assert.EqualError(t, err, "missing auth_token or account_sid or chat_service_sid or workspace_sid in twilio flex config")
 
 	mockDB, mock, err := sqlmock.New()
 	defer mockDB.Close()
@@ -145,6 +145,29 @@ func TestOpenAndForward(t *testing.T) {
 
 	twilioflex.SetDB(sqlxDB)
 
+	svcMissingWorkflow, err := twilioflex.NewService(
+		rt.Config,
+		http.DefaultClient,
+		nil,
+		ticketer,
+		map[string]string{
+			"auth_token":       authToken,
+			"account_sid":      accountSid,
+			"chat_service_sid": serviceSid,
+			"workspace_sid":    workspaceSid,
+			"flex_flow_sid":    flexFlowSid,
+		},
+	)
+	assert.NoError(t, err)
+
+	logger := &flows.HTTPLogger{}
+	oa, err := models.GetOrgAssets(ctx, rt, testdata.Org1.ID)
+	require.NoError(t, err)
+	defaultTopic := oa.SessionAssets().Topics().FindByName("General")
+
+	_, err = svcMissingWorkflow.Open(session, defaultTopic, "Where are my cookies?", nil, logger.Log)
+	assert.EqualError(t, err, "missing workflow_sid in twilio flex config")
+
 	svc, err := twilioflex.NewService(
 		rt.Config,
 		http.DefaultClient,
@@ -161,11 +184,7 @@ func TestOpenAndForward(t *testing.T) {
 	)
 	assert.NoError(t, err)
 
-	logger := &flows.HTTPLogger{}
-	oa, err := models.GetOrgAssets(ctx, rt, testdata.Org1.ID)
-	require.NoError(t, err)
-	defaultTopic := oa.SessionAssets().Topics().FindByName("General")
-
+	logger = &flows.HTTPLogger{}
 	ticket, err := svc.Open(session, defaultTopic, "Where are my cookies?", nil, logger.Log)
 
 	assert.NoError(t, err)
@@ -173,7 +192,7 @@ func TestOpenAndForward(t *testing.T) {
 	assert.Equal(t, "General", ticket.Topic().Name())
 	assert.Equal(t, "Where are my cookies?", ticket.Body())
 	assert.Equal(t, twilioflex.FormatExternalID(conversationSid, interactionSid, interactionChannelSid), ticket.ExternalID())
-	assert.Equal(t, 6, len(logger.Logs))
+	assert.Equal(t, 7, len(logger.Logs))
 
 	dbTicket := models.NewTicket(ticket.UUID(), testdata.Org1.ID, testdata.Cathy.ID, testdata.Twilioflex.ID, ticket.ExternalID(), testdata.DefaultTopic.ID, "Where are my cookies?", models.NilUserID, map[string]interface{}{
 		"contact-uuid":    string(testdata.Cathy.UUID),

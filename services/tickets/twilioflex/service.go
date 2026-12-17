@@ -72,7 +72,9 @@ func NewService(rtCfg *runtime.Config, httpClient *http.Client, httpRetries *htt
 	workflowSid := config[configurationWorkflowSid]
 	flexFlowSid := config[configurationFlexFlowSid]
 
-	if authToken != "" && accountSid != "" && chatServiceSid != "" && workspaceSid != "" && workflowSid != "" {
+	// workflow_sid is required to open new tickets (Interactions), but optional when
+	// loading the ticketer for webhook handling so existing configs keep working.
+	if authToken != "" && accountSid != "" && chatServiceSid != "" && workspaceSid != "" {
 		if err := initDB(rtCfg.DB); err != nil {
 			return nil, err
 		}
@@ -85,11 +87,15 @@ func NewService(rtCfg *runtime.Config, httpClient *http.Client, httpRetries *htt
 		}, nil
 	}
 
-	return nil, errors.New("missing auth_token or account_sid or chat_service_sid or workspace_sid or workflow_sid in twilio flex config")
+	return nil, errors.New("missing auth_token or account_sid or chat_service_sid or workspace_sid in twilio flex config")
 }
 
 // Open opens a ticket by creating a Conversation, webhook, history, and Flex Interaction.
 func (s *service) Open(session flows.Session, topic *flows.Topic, body string, assignee *flows.User, logHTTP flows.HTTPLogCallback) (*flows.Ticket, error) {
+	if s.client.workflowSid == "" {
+		return nil, errors.New("missing workflow_sid in twilio flex config")
+	}
+
 	ticket := flows.OpenTicket(s.ticketer, topic, body, assignee)
 	contact := session.Contact()
 	identity := fmt.Sprint(contact.ID())
