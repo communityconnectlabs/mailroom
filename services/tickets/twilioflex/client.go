@@ -2,6 +2,7 @@ package twilioflex
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,10 +25,11 @@ type baseClient struct {
 	accountSid   string
 	serviceSid   string
 	workspaceSid string
+	workflowSid  string
 	flexFlowSid  string
 }
 
-func newBaseClient(httpClient *http.Client, httpRetries *httpx.RetryConfig, authToken, accountSid, serviceSid, workspaceSid, flexFlowSid string) baseClient {
+func newBaseClient(httpClient *http.Client, httpRetries *httpx.RetryConfig, authToken, accountSid, serviceSid, workspaceSid, workflowSid, flexFlowSid string) baseClient {
 	return baseClient{
 		httpClient:   httpClient,
 		httpRetries:  httpRetries,
@@ -35,6 +37,7 @@ func newBaseClient(httpClient *http.Client, httpRetries *httpx.RetryConfig, auth
 		accountSid:   accountSid,
 		serviceSid:   serviceSid,
 		workspaceSid: workspaceSid,
+		workflowSid:  workflowSid,
 		flexFlowSid:  flexFlowSid,
 	}
 }
@@ -46,9 +49,9 @@ type errorResponse struct {
 	Status   int32  `json:"status,omitempty"`
 }
 
-func (c *baseClient) request(method, url string, payload url.Values, response interface{}) (*httpx.Trace, error) {
+func (c *baseClient) request(method, requestURL string, payload url.Values, response interface{}) (*httpx.Trace, error) {
 	data := strings.NewReader(payload.Encode())
-	req, err := httpx.NewRequest(method, url, data, map[string]string{})
+	req, err := httpx.NewRequest(method, requestURL, data, map[string]string{})
 	if err != nil {
 		return nil, err
 	}
@@ -73,127 +76,143 @@ func (c *baseClient) request(method, url string, payload url.Values, response in
 	return trace, nil
 }
 
-func (c *baseClient) post(url string, payload url.Values, response interface{}) (*httpx.Trace, error) {
-	return c.request("POST", url, payload, response)
+func (c *baseClient) post(requestURL string, payload url.Values, response interface{}) (*httpx.Trace, error) {
+	return c.request("POST", requestURL, payload, response)
 }
 
-func (c *baseClient) get(url string, payload url.Values, response interface{}) (*httpx.Trace, error) {
-	return c.request("GET", url, payload, response)
+func (c *baseClient) get(requestURL string, payload url.Values, response interface{}) (*httpx.Trace, error) {
+	return c.request("GET", requestURL, payload, response)
 }
 
 type Client struct {
 	baseClient
 }
 
-// NewClient returns a new twilio api client.
-func NewClient(httpClient *http.Client, httpRetries *httpx.RetryConfig, authToken, accountSid, serviceSid, workspaceSid, flexFlowSid string) *Client {
+// NewClient returns a new Twilio Flex Conversations / Interactions client.
+func NewClient(httpClient *http.Client, httpRetries *httpx.RetryConfig, authToken, accountSid, serviceSid, workspaceSid, workflowSid, flexFlowSid string) *Client {
 	return &Client{
-		baseClient: newBaseClient(httpClient, httpRetries, authToken, accountSid, serviceSid, workspaceSid, flexFlowSid),
+		baseClient: newBaseClient(httpClient, httpRetries, authToken, accountSid, serviceSid, workspaceSid, workflowSid, flexFlowSid),
 	}
 }
 
-// CreateUser creates a new twilio chat User.
-func (c *Client) CreateUser(user *CreateChatUserParams) (*ChatUser, *httpx.Trace, error) {
-	requestUrl := fmt.Sprintf("https://chat.twilio.com/v2/Services/%s/Users", c.serviceSid)
-	response := &ChatUser{}
-	data, err := query.Values(user)
-	if err != nil {
-		return nil, nil, err
-	}
-	trace, err := c.post(requestUrl, data, response)
-	if err != nil {
-		return nil, trace, err
-	}
-	return response, trace, nil
+func (c *Client) conversationsBase() string {
+	return fmt.Sprintf("https://conversations.twilio.com/v1/Services/%s", c.serviceSid)
 }
 
-// FetchUser fetch a twilio chat User by sid.
-func (c *Client) FetchUser(userSid string) (*ChatUser, *httpx.Trace, error) {
-	requestUrl := fmt.Sprintf("https://chat.twilio.com/v2/Services/%s/Users/%s", c.serviceSid, userSid)
-	response := &ChatUser{}
-	trace, err := c.post(requestUrl, url.Values{}, response)
-	if err != nil {
-		return nil, trace, err
-	}
-	return response, trace, nil
-}
-
-// CreateFlexChannel creates a new twilio flex Channel.
-func (c *Client) CreateFlexChannel(channel *CreateFlexChannelParams) (*FlexChannel, *httpx.Trace, error) {
-	url_ := "https://flex-api.twilio.com/v1/Channels"
-	response := &FlexChannel{}
-	data, err := query.Values(channel)
+// CreateConversation creates a Twilio Conversation.
+func (c *Client) CreateConversation(params *CreateConversationParams) (*Conversation, *httpx.Trace, error) {
+	requestURL := c.conversationsBase() + "/Conversations"
+	response := &Conversation{}
+	data, err := query.Values(params)
 	if err != nil {
 		return nil, nil, err
 	}
 	data = removeEmpties(data)
-	trace, err := c.post(url_, data, response)
+	trace, err := c.post(requestURL, data, response)
 	if err != nil {
 		return nil, trace, err
 	}
-	return response, trace, err
+	return response, trace, nil
 }
 
-// FetchFlexChannel fetch a twilio flex Channel by sid.
-func (c *Client) FetchFlexChannel(channelSid string) (*FlexChannel, *httpx.Trace, error) {
-	fetchUrl := fmt.Sprintf("https://flex-api.twilio.com/v1/Channels/%s", channelSid)
-	response := &FlexChannel{}
-	data := url.Values{}
-	trace, err := c.get(fetchUrl, data, response)
+// CreateParticipant adds a chat participant to a conversation.
+func (c *Client) CreateParticipant(conversationSid string, params *CreateParticipantParams) (*Participant, *httpx.Trace, error) {
+	requestURL := fmt.Sprintf("%s/Conversations/%s/Participants", c.conversationsBase(), conversationSid)
+	response := &Participant{}
+	data, err := query.Values(params)
+	if err != nil {
+		return nil, nil, err
+	}
+	data = removeEmpties(data)
+	trace, err := c.post(requestURL, data, response)
 	if err != nil {
 		return nil, trace, err
 	}
-	return response, trace, err
+	return response, trace, nil
 }
 
-// CreateFlexChannelWebhook create a webhook target that is specific to a Channel.
-func (c *Client) CreateFlexChannelWebhook(channelWebhook *CreateChatChannelWebhookParams, channelSid string) (*ChatChannelWebhook, *httpx.Trace, error) {
-	requestUrl := fmt.Sprintf("https://chat.twilio.com/v2/Services/%s/Channels/%s/Webhooks", c.serviceSid, channelSid)
-	response := &ChatChannelWebhook{}
+// CreateConversationWebhook creates a conversation-scoped webhook.
+func (c *Client) CreateConversationWebhook(conversationSid string, params *CreateConversationWebhookParams) (*ConversationWebhook, *httpx.Trace, error) {
+	requestURL := fmt.Sprintf("%s/Conversations/%s/Webhooks", c.conversationsBase(), conversationSid)
+	response := &ConversationWebhook{}
 	data := url.Values{
-		"Configuration.Url":        []string{channelWebhook.ConfigurationUrl},
-		"Configuration.Filters":    channelWebhook.ConfigurationFilters,
-		"Configuration.Method":     []string{channelWebhook.ConfigurationMethod},
-		"Configuration.RetryCount": []string{fmt.Sprint(channelWebhook.ConfigurationRetryCount)},
-		"Type":                     []string{channelWebhook.Type},
+		"Target":                []string{params.Target},
+		"Configuration.Url":     []string{params.ConfigurationUrl},
+		"Configuration.Method":  []string{params.ConfigurationMethod},
+		"Configuration.Filters": params.ConfigurationFilters,
 	}
-	trace, err := c.post(requestUrl, data, response)
+	trace, err := c.post(requestURL, data, response)
 	if err != nil {
 		return nil, trace, err
 	}
-	return response, trace, err
+	return response, trace, nil
 }
 
-// CreateMessage create a message in chat channel.
-func (c *Client) CreateMessage(message *CreateChatMessageParams) (*ChatMessage, *httpx.Trace, error) {
-	url_ := fmt.Sprintf("https://chat.twilio.com/v2/Services/%s/Channels/%s/Messages", c.serviceSid, message.ChannelSid)
-	response := &ChatMessage{}
+// CreateInteraction creates a Flex Interaction bound to a conversation.
+func (c *Client) CreateInteraction(params *CreateInteractionParams) (*Interaction, *httpx.Trace, error) {
+	requestURL := "https://flex-api.twilio.com/v1/Interactions"
+	response := &Interaction{}
+
+	channelJSON, err := json.Marshal(params.Channel)
+	if err != nil {
+		return nil, nil, err
+	}
+	routingJSON, err := json.Marshal(params.Routing)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	data := url.Values{
+		"Channel": []string{string(channelJSON)},
+		"Routing": []string{string(routingJSON)},
+	}
+	trace, err := c.post(requestURL, data, response)
+	if err != nil {
+		return nil, trace, err
+	}
+	return response, trace, nil
+}
+
+// CreateMessage creates a message in a conversation.
+func (c *Client) CreateMessage(conversationSid string, message *CreateConversationMessageParams) (*ConversationMessage, *httpx.Trace, error) {
+	requestURL := fmt.Sprintf("%s/Conversations/%s/Messages", c.conversationsBase(), conversationSid)
+	response := &ConversationMessage{}
 	data, err := query.Values(message)
 	if err != nil {
 		return nil, nil, err
 	}
 	data = removeEmpties(data)
-	trace, err := c.post(url_, data, response)
+	trace, err := c.post(requestURL, data, response)
 	if err != nil {
 		return nil, trace, err
 	}
 	return response, trace, nil
 }
 
-// CompleteTask updates a twilio taskrouter Task as completed.
-func (c *Client) CompleteTask(taskSid string) (*TaskrouterTask, *httpx.Trace, error) {
-	url_ := fmt.Sprintf("https://taskrouter.twilio.com/v1/Workspaces/%s/Tasks/%s", c.workspaceSid, taskSid)
-	response := &TaskrouterTask{}
-	task := &TaskrouterTask{
-		AssignmentStatus: "completed",
-		Reason:           "resolved",
+// FetchMessage fetches a conversation message by SID.
+func (c *Client) FetchMessage(conversationSid, messageSid string) (*ConversationMessage, *httpx.Trace, error) {
+	requestURL := fmt.Sprintf("%s/Conversations/%s/Messages/%s", c.conversationsBase(), conversationSid, messageSid)
+	response := &ConversationMessage{}
+	trace, err := c.get(requestURL, url.Values{}, response)
+	if err != nil {
+		return nil, trace, err
 	}
-	data, err := query.Values(task)
+	return response, trace, nil
+}
+
+// CloseInteractionChannel closes an interaction channel and completes associated tasks.
+func (c *Client) CloseInteractionChannel(interactionSid, channelSid string) (*InteractionChannel, *httpx.Trace, error) {
+	requestURL := fmt.Sprintf("https://flex-api.twilio.com/v1/Interactions/%s/Channels/%s", interactionSid, channelSid)
+	response := &InteractionChannel{}
+	routingJSON, err := json.Marshal(map[string]string{"status": "closed"})
 	if err != nil {
 		return nil, nil, err
 	}
-	data = removeEmpties(data)
-	trace, err := c.post(url_, data, response)
+	data := url.Values{
+		"Status":  []string{"closed"},
+		"Routing": []string{string(routingJSON)},
+	}
+	trace, err := c.post(requestURL, data, response)
 	if err != nil {
 		return nil, trace, err
 	}
@@ -201,7 +220,7 @@ func (c *Client) CompleteTask(taskSid string) (*TaskrouterTask, *httpx.Trace, er
 }
 
 func (c *Client) CreateMedia(media *CreateMediaParams) (*Media, *httpx.Trace, error) {
-	url_ := fmt.Sprintf("https://mcs.us1.twilio.com/v1/Services/%s/Media", c.serviceSid)
+	requestURL := fmt.Sprintf("https://mcs.us1.twilio.com/v1/Services/%s/Media", c.serviceSid)
 	response := &Media{}
 
 	body := &bytes.Buffer{}
@@ -222,7 +241,7 @@ func (c *Client) CreateMedia(media *CreateMediaParams) (*Media, *httpx.Trace, er
 
 	writer.Close()
 
-	req, err := httpx.NewRequest("POST", url_, body, map[string]string{})
+	req, err := httpx.NewRequest("POST", requestURL, body, map[string]string{})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -248,182 +267,187 @@ func (c *Client) CreateMedia(media *CreateMediaParams) (*Media, *httpx.Trace, er
 	return response, trace, nil
 }
 
-// FetchMedia fetch a twilio flex Media by this sid.
+// FetchMedia fetches Twilio MCS media metadata by SID.
 func (c *Client) FetchMedia(mediaSid string) (*Media, *httpx.Trace, error) {
-	fetchUrl := fmt.Sprintf("https://mcs.us1.twilio.com/v1/Services/%s/Media/%s", c.serviceSid, mediaSid)
+	fetchURL := fmt.Sprintf("https://mcs.us1.twilio.com/v1/Services/%s/Media/%s", c.serviceSid, mediaSid)
 	response := &Media{}
-	data := url.Values{}
-	trace, err := c.get(fetchUrl, data, response)
+	trace, err := c.get(fetchURL, url.Values{}, response)
 	if err != nil {
 		return nil, trace, err
 	}
-	return response, trace, err
+	return response, trace, nil
 }
 
-// FetchMessage fetch a twilio flex Message by this sid.
-func (c *Client) FetchMessage(messageSid string, channelSid string) (*ChatMessage, *httpx.Trace, error) {
-	fetchUrl := fmt.Sprintf("https://chat.twilio.com/v2/Services/%s/Channels/%s/Messages/%s", c.serviceSid, channelSid, messageSid)
-	response := &ChatMessage{}
-	data := url.Values{}
-	trace, err := c.get(fetchUrl, data, response)
-	if err != nil {
-		return nil, trace, err
+// Conversation is a Twilio Conversations resource.
+type Conversation struct {
+	AccountSid          string     `json:"account_sid,omitempty"`
+	ChatServiceSid      string     `json:"chat_service_sid,omitempty"`
+	MessagingServiceSid string     `json:"messaging_service_sid,omitempty"`
+	Sid                 string     `json:"sid,omitempty"`
+	FriendlyName        string     `json:"friendly_name,omitempty"`
+	UniqueName          string     `json:"unique_name,omitempty"`
+	Attributes          string     `json:"attributes,omitempty"`
+	State               string     `json:"state,omitempty"`
+	DateCreated         *time.Time `json:"date_created,omitempty"`
+	DateUpdated         *time.Time `json:"date_updated,omitempty"`
+	URL                 string     `json:"url,omitempty"`
+}
+
+type CreateConversationParams struct {
+	FriendlyName string `json:"FriendlyName,omitempty"`
+	UniqueName   string `json:"UniqueName,omitempty"`
+	Attributes   string `json:"Attributes,omitempty"`
+}
+
+// Participant is a conversation participant.
+type Participant struct {
+	AccountSid      string     `json:"account_sid,omitempty"`
+	ConversationSid string     `json:"conversation_sid,omitempty"`
+	Sid             string     `json:"sid,omitempty"`
+	Identity        string     `json:"identity,omitempty"`
+	DateCreated     *time.Time `json:"date_created,omitempty"`
+	DateUpdated     *time.Time `json:"date_updated,omitempty"`
+	URL             string     `json:"url,omitempty"`
+}
+
+type CreateParticipantParams struct {
+	Identity string `json:"Identity,omitempty"`
+}
+
+// ConversationWebhook is a conversation-scoped webhook.
+type ConversationWebhook struct {
+	AccountSid      string                 `json:"account_sid,omitempty"`
+	ConversationSid string                 `json:"conversation_sid,omitempty"`
+	Sid             string                 `json:"sid,omitempty"`
+	Target          string                 `json:"target,omitempty"`
+	Configuration   map[string]interface{} `json:"configuration,omitempty"`
+	DateCreated     *time.Time             `json:"date_created,omitempty"`
+	DateUpdated     *time.Time             `json:"date_updated,omitempty"`
+	URL             string                 `json:"url,omitempty"`
+}
+
+type CreateConversationWebhookParams struct {
+	Target               string
+	ConfigurationUrl     string
+	ConfigurationMethod  string
+	ConfigurationFilters []string
+}
+
+// InteractionChannelParams is the Channel object for Interactions create.
+type InteractionChannelParams struct {
+	Type        string                 `json:"type"`
+	InitiatedBy string                 `json:"initiated_by"`
+	Properties  map[string]interface{} `json:"properties,omitempty"`
+}
+
+// InteractionRoutingParams is the Routing object for Interactions create.
+type InteractionRoutingParams struct {
+	Properties InteractionRoutingProperties `json:"properties"`
+}
+
+type InteractionRoutingProperties struct {
+	WorkspaceSid          string                 `json:"workspace_sid"`
+	WorkflowSid           string                 `json:"workflow_sid,omitempty"`
+	TaskChannelUniqueName string                 `json:"task_channel_unique_name,omitempty"`
+	Attributes            map[string]interface{} `json:"attributes,omitempty"`
+}
+
+type CreateInteractionParams struct {
+	Channel InteractionChannelParams
+	Routing InteractionRoutingParams
+}
+
+// Interaction is a Flex Interaction resource.
+type Interaction struct {
+	Sid     string                 `json:"sid,omitempty"`
+	Channel map[string]interface{} `json:"channel,omitempty"`
+	Routing InteractionRouting     `json:"routing,omitempty"`
+	URL     string                 `json:"url,omitempty"`
+	Links   map[string]string      `json:"links,omitempty"`
+}
+
+type InteractionRouting struct {
+	Properties InteractionRoutingResult `json:"properties,omitempty"`
+}
+
+type InteractionRoutingResult struct {
+	Sid          string             `json:"sid,omitempty"`
+	Attributes   flexJSONAttributes `json:"attributes,omitempty"`
+	WorkspaceSid string             `json:"workspace_sid,omitempty"`
+	WorkflowSid  string             `json:"workflow_sid,omitempty"`
+}
+
+// flexJSONAttributes accepts Twilio Interaction routing attributes as either a
+// JSON object or a JSON-encoded string (both appear in API responses).
+type flexJSONAttributes map[string]interface{}
+
+func (a *flexJSONAttributes) UnmarshalJSON(data []byte) error {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || string(data) == "null" {
+		*a = nil
+		return nil
 	}
-	return response, trace, err
+	if data[0] == '"' {
+		var encoded string
+		if err := json.Unmarshal(data, &encoded); err != nil {
+			return err
+		}
+		if strings.TrimSpace(encoded) == "" {
+			*a = nil
+			return nil
+		}
+		var obj map[string]interface{}
+		if err := json.Unmarshal([]byte(encoded), &obj); err != nil {
+			return err
+		}
+		*a = obj
+		return nil
+	}
+	var obj map[string]interface{}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return err
+	}
+	*a = obj
+	return nil
 }
 
-// https://www.twilio.com/docs/chat/rest/user-resource#user-properties
-type ChatUser struct {
-	AccountSid   string                 `json:"account_sid,omitempty"`
-	Attributes   string                 `json:"attributes,omitempty"`
-	DateCreated  *time.Time             `json:"date_created,omitempty"`
-	DateUpdated  *time.Time             `json:"date_updated,omitempty"`
-	FriendlyName string                 `json:"friendly_name,omitempty"`
-	Identity     string                 `json:"identity,omitempty"`
-	Links        map[string]interface{} `json:"links,omitempty"`
-	RoleSid      string                 `json:"role_sid,omitempty"`
-	ServiceSid   string                 `json:"service_sid,omitempty"`
-	Sid          string                 `json:"sid,omitempty"`
-	Url          string                 `json:"url,omitempty"`
+// InteractionChannel is returned when closing an interaction channel.
+type InteractionChannel struct {
+	Sid            string `json:"sid,omitempty"`
+	InteractionSid string `json:"interaction_sid,omitempty"`
+	Type           string `json:"type,omitempty"`
+	Status         string `json:"status,omitempty"`
+	URL            string `json:"url,omitempty"`
 }
 
-// https://www.twilio.com/docs/chat/rest/user-resource#create-a-user-resource
-type CreateChatUserParams struct {
-	XTwilioWebhookEnabled string `json:"X-Twilio-Webhook-Enabled,omitempty"`
-	Attributes            string `json:"Attributes,omitempty"`
-	FriendlyName          string `json:"FriendlyName,omitempty"`
-	Identity              string `json:"Identity,omitempty"`
-	RoleSid               string `json:"RoleSid,omitempty"`
+// ConversationMessage is a Conversations message resource.
+type ConversationMessage struct {
+	AccountSid      string                   `json:"account_sid,omitempty"`
+	ConversationSid string                   `json:"conversation_sid,omitempty"`
+	Sid             string                   `json:"sid,omitempty"`
+	Index           int                      `json:"index,omitempty"`
+	Author          string                   `json:"author,omitempty"`
+	Body            string                   `json:"body,omitempty"`
+	Media           []map[string]interface{} `json:"media,omitempty"`
+	Attributes      string                   `json:"attributes,omitempty"`
+	DateCreated     *time.Time               `json:"date_created,omitempty"`
+	DateUpdated     *time.Time               `json:"date_updated,omitempty"`
+	URL             string                   `json:"url,omitempty"`
 }
 
-// https://www.twilio.com/docs/chat/rest/channel-resource#channel-properties
-type ChatChannel struct {
-	AccountSid    string                 `json:"account_sid,omitempty"`
-	Attributes    string                 `json:"attributes,omitempty"`
-	CreatedBy     string                 `json:"created_by,omitempty"`
-	DateCreated   *time.Time             `json:"date_created,omitempty"`
-	DateUpdated   *time.Time             `json:"date_updated,omitempty"`
-	FriendlyName  string                 `json:"friendly_name,omitempty"`
-	Links         map[string]interface{} `json:"links,omitempty"`
-	MemberCount   int                    `json:"member_count,omitempty"`
-	MessagesCount int                    `json:"messages_count,omitempty"`
-	ServiceSid    string                 `json:"service_sid,omitempty"`
-	Sid           string                 `json:"sid,omitempty"`
-	Type          string                 `json:"type,omitempty"`
-	UniqueName    string                 `json:"unique_name,omitempty"`
-}
-
-// https://www.twilio.com/docs/flex/developer/messaging/api/chat-channel#channel-properties
-type FlexChannel struct {
-	AccountSid  string     `json:"account_sid,omitempty"`
-	DateCreated *time.Time `json:"date_created,omitempty"`
-	DateUpdated *time.Time `json:"date_updated,omitempty"`
-	FlexFlowSid string     `json:"flex_flow_sid,omitempty"`
-	Sid         string     `json:"sid,omitempty"`
-	TaskSid     string     `json:"task_sid,omitempty"`
-	Url         string     `json:"url,omitempty"`
-	UserSid     string     `json:"user_sid,omitempty"`
-}
-
-// https://www.twilio.com/docs/flex/developer/messaging/api/chat-channel#create-a-channel-resource
-type CreateFlexChannelParams struct {
-	ChatFriendlyName     string `json:"ChatFriendlyName,omitempty"`
-	ChatUniqueName       string `json:"ChatUniqueName,omitempty"`
-	ChatUserFriendlyName string `json:"ChatUserFriendlyName,omitempty"`
-	FlexFlowSid          string `json:"FlexFlowSid,omitempty"`
-	Identity             string `json:"Identity,omitempty"`
-	LongLived            bool   `json:"LongLived,omitempty"`
-	PreEngagementData    string `json:"PreEngagementData,omitempty"`
-	Target               string `json:"Target,omitempty"`
-	TaskAttributes       string `json:"TaskAttributes,omitempty"`
-	TaskSid              string `json:"TaskSid,omitempty"`
-}
-
-// https://www.twilio.com/docs/chat/rest/message-resource#message-properties
-type ChatMessage struct {
-	AccountSid    string                 `json:"account_sid,omitempty"`
-	Attributes    string                 `json:"attributes,omitempty"`
-	Body          string                 `json:"body,omitempty"`
-	ChannelSid    string                 `json:"channel_sid,omitempty"`
-	DateCreated   *time.Time             `json:"date_created,omitempty"`
-	DateUpdated   *time.Time             `json:"date_updated,omitempty"`
-	From          string                 `json:"from,omitempty"`
-	Index         int                    `json:"index,omitempty"`
-	LastUpdatedBy string                 `json:"last_updated_by,omitempty"`
-	Media         map[string]interface{} `json:"media,omitempty"`
-	ServiceSid    string                 `json:"service_sid,omitempty"`
-	Sid           string                 `json:"sid,omitempty"`
-	To            string                 `json:"to,omitempty"`
-	Type          string                 `json:"type,omitempty"`
-	Url           string                 `json:"url,omitempty"`
-	WasEdited     bool                   `json:"was_edited,omitempty"`
-}
-
-type CreateChatMessageParams struct {
+type CreateConversationMessageParams struct {
+	Author      string `json:"Author,omitempty"`
 	Body        string `json:"Body,omitempty"`
-	From        string `json:"From,omitempty"`
 	MediaSid    string `json:"MediaSid,omitempty"`
-	ChannelSid  string `json:"ChanelSid,omitempty"`
 	DateCreated string `json:"DateCreated,omitempty"`
 }
 
-// https://www.twilio.com/docs/chat/rest/channel-webhook-resource#channelwebhook-properties
-type ChatChannelWebhook struct {
-	AccountSid    string                 `json:"account_sid,omitempty"`
-	ChannelSid    string                 `json:"channel_sid,omitempty"`
-	Configuration map[string]interface{} `json:"configuration,omitempty"`
-	DateCreated   *time.Time             `json:"date_created,omitempty"`
-	DateUpdated   *time.Time             `json:"date_updated,omitempty"`
-	ServiceSid    string                 `json:"service_sid,omitempty"`
-	Sid           string                 `json:"sid,omitempty"`
-	Type          string                 `json:"type,omitempty"`
-	Url           string                 `json:"url,omitempty"`
-}
-
-// https://www.twilio.com/docs/chat/rest/channel-webhook-resource#create-a-channelwebhook-resource
-type CreateChatChannelWebhookParams struct {
-	ConfigurationFilters    []string `json:"Configuration.Filters,omitempty"`
-	ConfigurationFlowSid    string   `json:"Configuration.FlowSid,omitempty"`
-	ConfigurationMethod     string   `json:"Configuration.Method,omitempty"`
-	ConfigurationRetryCount int      `json:"Configuration.RetryCount,omitempty"`
-	ConfigurationTriggers   []string `json:"Configuration.Triggers,omitempty"`
-	ConfigurationUrl        string   `json:"Configuration.Url,omitempty"`
-	Type                    string   `json:"Type,omitempty"`
-}
-
-// https://www.twilio.com/docs/taskrouter/api/task#task-properties
-type TaskrouterTask struct {
-	AccountSid            string                 `json:"account_sid,omitempty"`
-	Addons                string                 `json:"addons,omitempty"`
-	Age                   int                    `json:"age,omitempty"`
-	AssignmentStatus      string                 `json:"assignment_status,omitempty"`
-	Attributes            string                 `json:"attributes,omitempty"`
-	DateCreated           *time.Time             `json:"date_created,omitempty"`
-	DateUpdated           *time.Time             `json:"date_updated,omitempty"`
-	Links                 map[string]interface{} `json:"links,omitempty"`
-	Priority              int                    `json:"priority,omitempty"`
-	Reason                string                 `json:"reason,omitempty"`
-	Sid                   string                 `json:"sid,omitempty"`
-	TaskChannel           string                 `json:"task_channel,omitempty"`
-	TaskChannelUniqueName string                 `json:"task_channel_unique_name,omitempty"`
-	TaskQueueEnteredDate  *time.Time             `json:"task_queue_entered_date,omitempty"`
-	TaskQueueFriendlyName string                 `json:"task_queue_friendly_name,omitempty"`
-	TaskQueueSid          string                 `json:"task_queue_sid,omitempty"`
-	Timeout               int                    `json:"timeout,omitempty"`
-	Url                   string                 `json:"url,omitempty"`
-	WorkflowFriendlyName  string                 `json:"workflow_friendly_name,omitempty"`
-	WorkflowSid           string                 `json:"workflow_sid,omitempty"`
-	WorkspaceSid          string                 `json:"workspace_sid,omitempty"`
-}
-
-// https://www.twilio.com/docs/chat/rest/media
 type CreateMediaParams struct {
 	FileName string `json:"FileName,omitempty"`
 	Media    []byte `json:"Media,omitempty"`
 	Author   string `json:"Author,omitempty"`
 }
 
-// https://www.twilio.com/docs/chat/rest/media
 type Media struct {
 	Sid               string `json:"sid"`
 	ServiceSid        string `json:"service_sid"`
@@ -445,7 +469,37 @@ type Media struct {
 	IsMultipartUpstream bool        `json:"is_multipart_upstream"`
 }
 
-// removeEmpties remove empty values from url.Values
+// ParseExternalID splits conversation:interaction:channel composite external IDs.
+// Legacy tickets that only stored a conversation/channel SID still parse as conversation-only.
+func ParseExternalID(externalID string) (conversationSid, interactionSid, channelSid string) {
+	parts := strings.Split(externalID, ":")
+	switch len(parts) {
+	case 3:
+		return parts[0], parts[1], parts[2]
+	default:
+		return externalID, "", ""
+	}
+}
+
+// FormatExternalID builds the composite ticket external ID.
+func FormatExternalID(conversationSid, interactionSid, channelSid string) string {
+	return fmt.Sprintf("%s:%s:%s", conversationSid, interactionSid, channelSid)
+}
+
+// InteractionChannelSidFromResponse extracts the interaction channel SID (UO…) from an Interaction create response.
+func InteractionChannelSidFromResponse(interaction *Interaction) string {
+	if interaction == nil {
+		return ""
+	}
+	if sid, ok := interaction.Channel["sid"].(string); ok && sid != "" {
+		return sid
+	}
+	if sid, ok := interaction.Routing.Properties.Attributes["flexInteractionChannelSid"].(string); ok && sid != "" {
+		return sid
+	}
+	return ""
+}
+
 func removeEmpties(uv url.Values) url.Values {
 	for k, v := range uv {
 		if len(v) == 0 || len(v[0]) == 0 {

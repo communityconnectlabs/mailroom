@@ -4,7 +4,7 @@
     "method": "POST",
     "path": "/mr/tickets/types/twilioflex/event_callback/XYZ/XYZ",
     "body": {
-      "event_type": "onMessageSent",
+      "event_type": "onMessageAdded",
       "instance_sid": "12345",
       "body": "we can help"
     },
@@ -17,7 +17,7 @@
     "label": "unauthorized response if auth fails",
     "method": "POST",
     "path": "/mr/tickets/types/twilioflex/event_callback/07d1b73e-2e36-4c0a-9cb8-6baf714c09e4/564fee60-7e84-4a9e-ade3-4fce01af19a2",
-    "body": "EventType=onMessageSent&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-10T23%3A56%3A43.412Z&Index=1&From=teste_2Etwilioflex&MessageSid=IM4b440f124820414b8f500a1235532ac1&AccountSid=AC92d44315e19372138bdaffcc13cf3b05&Source=SDK&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ClientIdentity=teste_2Etwilioflex&RetryCount=0&WebhookType=webhook&Body=ola&WebhookSid=WH99d1f1895a7c4e6fa10ac5e8ac0c2242",
+    "body": "EventType=onMessageAdded&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-10T23%3A56%3A43.412Z&Index=1&From=agent1&Author=agent1&MessageSid=IM4b440f124820414b8f500a1235532ac1&AccountSid=AC92d44315e19372138bdaffcc13cf3b05&Source=SDK&ConversationSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&RetryCount=0&WebhookType=webhook&Body=ola&WebhookSid=WH99d1f1895a7c4e6fa10ac5e8ac0c2242",
     "status": 401,
     "response": {
       "status": "unauthorized"
@@ -27,7 +27,7 @@
     "label": "error response if no such ticket",
     "method": "POST",
     "path": "/mr/tickets/types/twilioflex/event_callback/07d1b73e-2e36-4c0a-9cb8-6baf714c09e4/564fee60-7e84-4a9e-ade3-4fce01af19a2",
-    "body": "EventType=onMessageSent&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-10T23%3A56%3A43.412Z&Index=1&From=teste_2Etwilioflex&MessageSid=IM4b440f124820414b8f500a1235532ac1&AccountSid=AC81d44315e19273181bdaefac12cd3c12&Source=SDK&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ClientIdentity=teste_2Etwilioflex&RetryCount=0&WebhookType=webhook&Body=ola&WebhookSid=WH99d1f1895a7c4e6fa10ac5e8ac0c2242",
+    "body": "EventType=onMessageAdded&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-10T23%3A56%3A43.412Z&Index=1&From=agent1&Author=agent1&MessageSid=IM4b440f124820414b8f500a1235532ac1&AccountSid=AC81d44315e19273181bdaefac12cd3c12&Source=SDK&ConversationSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&RetryCount=0&WebhookType=webhook&Body=ola&WebhookSid=WH99d1f1895a7c4e6fa10ac5e8ac0c2242",
     "status": 404,
     "response": {
       "error": "no such ticket 564fee60-7e84-4a9e-ade3-4fce01af19a2"
@@ -40,7 +40,7 @@
     "headers": {
       "Authorization": "Token 123456789"
     },
-    "body": "EventType=onMessageSent&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-10T23%3A56%3A43.412Z&Index=1&From=teste_2Etwilioflex&MessageSid=IM4b440f124820414b8f500a1235532ac1&AccountSid=AC81d44315e19273181bdaefac12cd3c12&Source=SDK&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ClientIdentity=teste_2Etwilioflex&RetryCount=0&WebhookType=webhook&Body=We can help&WebhookSid=WH99d1f1895a7c4e6fa10ac5e8ac0c2242",
+    "body": "EventType=onMessageAdded&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-10T23%3A56%3A43.412Z&Index=1&From=agent1&Author=agent1&MessageSid=IM4b440f124820414b8f500a1235532ac1&AccountSid=AC81d44315e19273181bdaefac12cd3c12&Source=SDK&ConversationSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&RetryCount=0&WebhookType=webhook&Body=We can help&WebhookSid=WH99d1f1895a7c4e6fa10ac5e8ac0c2242",
     "status": 200,
     "response": {
       "status": "handled"
@@ -60,7 +60,7 @@
     "label": "create message with attachments if everything is correct",
     "method": "POST",
     "path": "/mr/tickets/types/twilioflex/event_callback/07d1b73e-2e36-4c0a-9cb8-6baf714c09e4/$cathy_ticket_uuid$",
-    "body": "MediaSid=ME59b872f1e52fbd6fe6ad956bbb4fa9bd&MediaSize=153575&EventType=onMediaMessageSent&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-14T19%3A48%3A35.727Z&Index=3&From=teste_2Etwilioflex&MessageSid=IM8c57eaf105f34905883b1192e9499641&AccountSid=AC81d44315e19273181bdaefac12cd3c12&Source=SDK&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ClientIdentity=teste_2Etwilioflex&RetryCount=0&MediaContentType=image%2Fjpeg&WebhookType=webhook&MediaFilename=dummy_image.jpg&Body=&WebhookSid=WH4ab46f21e24d4b58b8e3b3a20ce6a1ec",
+    "body": "Media=%5B%7B%22Sid%22%3A%22ME59b872f1e52fbd6fe6ad956bbb4fa9bd%22%2C%22ContentType%22%3A%22image%2Fjpeg%22%2C%22Filename%22%3A%22dummy_image.jpg%22%2C%22Size%22%3A153575%7D%5D&EventType=onMessageAdded&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-14T19%3A48%3A35.727Z&Index=3&From=agent1&Author=agent1&MessageSid=IM8c57eaf105f34905883b1192e9499641&AccountSid=AC81d44315e19273181bdaefac12cd3c12&Source=SDK&ConversationSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&RetryCount=0&WebhookType=webhook&Body=&WebhookSid=WH4ab46f21e24d4b58b8e3b3a20ce6a1ec",
     "http_mocks": {
       "https://mcs.us1.twilio.com/v1/Services/IS83760ec293f6814bc6f5de5612f21fc2/Media/ME59b872f1e52fbd6fe6ad956bbb4fa9bd": [
         {
@@ -92,29 +92,6 @@
           "status": 200,
           "body": "IMAGE"
         }
-      ],
-      "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH1880a9cde40c4dbb88dd97fc3aedac08/Messages/IM8c57eaf105f34905883b1192e9499641": [
-        {
-          "status": 200,
-          "body": {
-            "sid": "IM40d3a2b3404b4a10a1c914e8d780b3cc",
-            "account_sid": "AC81d44315e19273181bdaefac12cd3c12",
-            "service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-            "to": "CHc73a3d9cf9f44afc8500ab01ce8ee0b9",
-            "channel_sid": "CHc73a3d9cf9f44afc8500ab01ce8ee0b9",
-            "date_created": "2016-03-24T20:37:57Z",
-            "date_updated": "2016-03-24T20:37:57Z",
-            "last_updated_by": null,
-            "was_edited": false,
-            "from": "system",
-            "attributes": "{}",
-            "body": "Hello",
-            "index": 0,
-            "type": "text",
-            "media": null,
-            "url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH1880a9cde40c4dbb88dd97fc3aedac08/Messages/IM8c57eaf105f34905883b1192e9499641"
-          }
-        }
       ]
     },
     "status": 200,
@@ -132,7 +109,7 @@
     "label": "close room if everything is correct",
     "method": "POST",
     "path": "/mr/tickets/types/twilioflex/event_callback/07d1b73e-2e36-4c0a-9cb8-6baf714c09e4/$cathy_ticket_uuid$",
-    "body": "CreatedBy=system&FriendlyName=dummy%20user&EventType=onChannelUpdated&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&DateUpdated=2022-03-11T19%3A22%3A26.236Z&Attributes=%7B%22task_sid%22%3A%22WT3010541794b70ae138f62dcb83b84eb6%22%2C%22from%22%3A%22dummy%20user2%22%2C%22channel_type%22%3A%22web%22%2C%22status%22%3A%22INACTIVE%22%2C%22long_lived%22%3Afalse%7D&DateCreated=2022-03-11T19%3A17%3A51.196Z&AccountSid=AC81d44315e19273181bdaefac12cd3c12&Source=SDK&ChannelSid=CH6442c09c93ba4d13966fa42e9b78f622&ClientIdentity=teste_2Etwilioflex&RetryCount=0&WebhookType=webhook&ChannelType=private&WebhookSid=WH2154dcf90a06454cb420923ac1d2253f",
+    "body": "EventType=onConversationStateUpdated&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&ConversationSid=CH6442c09c93ba4d13966fa42e9b78f622&AccountSid=AC81d44315e19273181bdaefac12cd3c12&StateFrom=active&StateTo=inactive&Reason=API&RetryCount=0&WebhookType=webhook&WebhookSid=WH2154dcf90a06454cb420923ac1d2253f",
     "status": 200,
     "response": {
       "status": "handled"
