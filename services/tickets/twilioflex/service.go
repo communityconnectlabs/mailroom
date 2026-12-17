@@ -226,44 +226,47 @@ func (s *service) Forward(ticket *models.Ticket, msgUUID flows.MsgUUID, text str
 	identity := fmt.Sprint(ticket.ContactID())
 	conversationSid, _, _ := ParseExternalID(string(ticket.ExternalID()))
 
-	if len(attachments) > 0 {
-		for _, attachment := range attachments {
-			attURL := attachment.URL()
-			req, err := http.NewRequest("GET", attURL, nil)
-			if err != nil {
-				return err
-			}
-			resp, err := httpx.DoTrace(s.client.httpClient, req, s.client.httpRetries, nil, -1)
-			if err != nil {
-				return err
-			}
+	// Download every attachment first so a later download failure does not leave a partial reply.
+	mediaParams := make([]CreateMediaParams, 0, len(attachments))
+	for _, attachment := range attachments {
+		attURL := attachment.URL()
+		req, err := http.NewRequest("GET", attURL, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := httpx.DoTrace(s.client.httpClient, req, s.client.httpRetries, nil, -1)
+		if err != nil {
+			return err
+		}
 
-			parsedURL, err := url.Parse(attURL)
-			if err != nil {
-				return err
-			}
-			filename := path.Base(parsedURL.Path)
+		parsedURL, err := url.Parse(attURL)
+		if err != nil {
+			return err
+		}
 
-			media, trace, err := s.client.CreateMedia(&CreateMediaParams{
-				FileName: filename,
-				Media:    resp.ResponseBody,
-				Author:   identity,
-			})
-			if err != nil {
-				return err
-			}
+		mediaParams = append(mediaParams, CreateMediaParams{
+			FileName: path.Base(parsedURL.Path),
+			Media:    resp.ResponseBody,
+			Author:   identity,
+		})
+	}
+
+	for i := range mediaParams {
+		media, trace, err := s.client.CreateMedia(&mediaParams[i])
+		if err != nil {
+			return err
+		}
+		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
+
+		_, trace, err = s.client.CreateMessage(conversationSid, &CreateConversationMessageParams{
+			Author:   identity,
+			MediaSid: media.Sid,
+		})
+		if trace != nil {
 			logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
-
-			_, trace, err = s.client.CreateMessage(conversationSid, &CreateConversationMessageParams{
-				Author:   identity,
-				MediaSid: media.Sid,
-			})
-			if trace != nil {
-				logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
-			}
-			if err != nil {
-				return errors.Wrap(err, "error calling Twilio")
-			}
+		}
+		if err != nil {
+			return errors.Wrap(err, "error calling Twilio")
 		}
 	}
 
@@ -286,8 +289,9 @@ func (s *service) Forward(ticket *models.Ticket, msgUUID flows.MsgUUID, text str
 func (s *service) Close(tickets []*models.Ticket, logHTTP flows.HTTPLogCallback) error {
 	for _, t := range tickets {
 		_, interactionSid, channelSid := ParseExternalID(string(t.ExternalID()))
+		// Legacy tickets stored only a channel/conversation SID; Interaction close is unavailable.
 		if interactionSid == "" || channelSid == "" {
-			return errors.New("ticket external id missing interaction or channel sid required to close flex interaction")
+			continue
 		}
 
 		_, trace, err := s.client.CloseInteractionChannel(interactionSid, channelSid)

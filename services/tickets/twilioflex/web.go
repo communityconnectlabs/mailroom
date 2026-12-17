@@ -2,6 +2,7 @@ package twilioflex
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -40,12 +41,28 @@ type eventCallbackRequest struct {
 	WebhookType      string     `form:"WebhookType"`
 	Body             string     `form:"Body"`
 	WebhookSid       string     `form:"WebhookSid"`
+	Media            string     `form:"Media"` // JSON array of media objects from Conversations webhooks
 	MediaSid         string     `form:"MediaSid"`
 	MediaSize        string     `form:"MediaSize"`
 	MediaContentType string     `form:"MediaContentType"`
 	MediaFilename    string     `form:"MediaFilename"`
 	StateFrom        string     `form:"StateFrom"`
 	StateTo          string     `form:"StateTo"`
+}
+
+type callbackMedia struct {
+	Sid         string `json:"Sid"`
+	SidAlt      string `json:"sid"`
+	ContentType string `json:"ContentType"`
+	Filename    string `json:"Filename"`
+	Size        int    `json:"Size"`
+}
+
+func (m callbackMedia) sid() string {
+	if m.Sid != "" {
+		return m.Sid
+	}
+	return m.SidAlt
 }
 
 func handleEventCallback(ctx context.Context, rt *runtime.Runtime, r *http.Request, l *models.HTTPLogger) (interface{}, int, error) {
@@ -88,8 +105,9 @@ func handleEventCallback(ctx context.Context, rt *runtime.Runtime, r *http.Reque
 			return map[string]string{"status": "ignored"}, http.StatusOK, nil
 		}
 
-		files := []*tickets.File{}
-		if request.MediaSid != "" {
+		mediaSIDs := mediaSIDsFromCallback(request)
+		files := make([]*tickets.File, 0, len(mediaSIDs))
+		if len(mediaSIDs) > 0 {
 			authToken := ticketer.Config(configurationAuthToken)
 			accountSid := ticketer.Config(configurationAccountSid)
 			chatServiceSid := ticketer.Config(configurationChatServiceSid)
@@ -99,16 +117,18 @@ func handleEventCallback(ctx context.Context, rt *runtime.Runtime, r *http.Reque
 
 			client := NewClient(http.DefaultClient, nil, authToken, accountSid, chatServiceSid, workspaceSid, workflowSid, flexFlowSid)
 
-			mediaContent, _, err := client.FetchMedia(request.MediaSid)
-			if err != nil {
-				return err, http.StatusBadRequest, nil
+			for _, mediaSID := range mediaSIDs {
+				mediaContent, _, err := client.FetchMedia(mediaSID)
+				if err != nil {
+					return err, http.StatusBadRequest, nil
+				}
+				file, err := tickets.FetchFile(mediaContent.Links.ContentDirectTemporary, nil)
+				if err != nil {
+					return errors.Wrapf(err, "error fetching ticket file '%s'", mediaContent.Links.ContentDirectTemporary), http.StatusBadRequest, nil
+				}
+				file.ContentType = mediaContent.ContentType
+				files = append(files, file)
 			}
-			file, err := tickets.FetchFile(mediaContent.Links.ContentDirectTemporary, nil)
-			if err != nil {
-				return errors.Wrapf(err, "error fetching ticket file '%s'", mediaContent.Links.ContentDirectTemporary), http.StatusBadRequest, nil
-			}
-			file.ContentType = mediaContent.ContentType
-			files = append(files, file)
 		}
 
 		_, err = tickets.SendReply(ctx, rt, ticket, request.Body, files)
@@ -124,4 +144,23 @@ func handleEventCallback(ctx context.Context, rt *runtime.Runtime, r *http.Reque
 		}
 	}
 	return map[string]string{"status": "handled"}, http.StatusOK, nil
+}
+
+// mediaSIDsFromCallback prefers the Conversations Media JSON array, with legacy MediaSid as fallback.
+func mediaSIDsFromCallback(request *eventCallbackRequest) []string {
+	sids := make([]string, 0)
+	if request.Media != "" {
+		var mediaItems []callbackMedia
+		if err := json.Unmarshal([]byte(request.Media), &mediaItems); err == nil {
+			for _, item := range mediaItems {
+				if sid := item.sid(); sid != "" {
+					sids = append(sids, sid)
+				}
+			}
+		}
+	}
+	if len(sids) == 0 && request.MediaSid != "" {
+		sids = append(sids, request.MediaSid)
+	}
+	return sids
 }

@@ -371,10 +371,44 @@ type InteractionRouting struct {
 }
 
 type InteractionRoutingResult struct {
-	Sid          string `json:"sid,omitempty"`
-	Attributes   string `json:"attributes,omitempty"`
-	WorkspaceSid string `json:"workspace_sid,omitempty"`
-	WorkflowSid  string `json:"workflow_sid,omitempty"`
+	Sid          string             `json:"sid,omitempty"`
+	Attributes   flexJSONAttributes `json:"attributes,omitempty"`
+	WorkspaceSid string             `json:"workspace_sid,omitempty"`
+	WorkflowSid  string             `json:"workflow_sid,omitempty"`
+}
+
+// flexJSONAttributes accepts Twilio Interaction routing attributes as either a
+// JSON object or a JSON-encoded string (both appear in API responses).
+type flexJSONAttributes map[string]interface{}
+
+func (a *flexJSONAttributes) UnmarshalJSON(data []byte) error {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || string(data) == "null" {
+		*a = nil
+		return nil
+	}
+	if data[0] == '"' {
+		var encoded string
+		if err := json.Unmarshal(data, &encoded); err != nil {
+			return err
+		}
+		if strings.TrimSpace(encoded) == "" {
+			*a = nil
+			return nil
+		}
+		var obj map[string]interface{}
+		if err := json.Unmarshal([]byte(encoded), &obj); err != nil {
+			return err
+		}
+		*a = obj
+		return nil
+	}
+	var obj map[string]interface{}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return err
+	}
+	*a = obj
+	return nil
 }
 
 // InteractionChannel is returned when closing an interaction channel.
@@ -460,13 +494,8 @@ func InteractionChannelSidFromResponse(interaction *Interaction) string {
 	if sid, ok := interaction.Channel["sid"].(string); ok && sid != "" {
 		return sid
 	}
-	if interaction.Routing.Properties.Attributes != "" {
-		attrs := map[string]interface{}{}
-		if err := json.Unmarshal([]byte(interaction.Routing.Properties.Attributes), &attrs); err == nil {
-			if sid, ok := attrs["flexInteractionChannelSid"].(string); ok {
-				return sid
-			}
-		}
+	if sid, ok := interaction.Routing.Properties.Attributes["flexInteractionChannelSid"].(string); ok && sid != "" {
+		return sid
 	}
 	return ""
 }

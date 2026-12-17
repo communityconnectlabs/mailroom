@@ -87,7 +87,11 @@ func TestOpenAndForward(t *testing.T) {
 				"routing": {
 					"properties": {
 						"sid": "WT1d187abc335f7f16ff050a66f9b6a6b2",
-						"attributes": "{\"flexInteractionChannelSid\":\"%s\",\"conversationSid\":\"%s\",\"flexInteractionSid\":\"%s\"}"
+						"attributes": {
+							"flexInteractionChannelSid": "%s",
+							"conversationSid": "%s",
+							"flexInteractionSid": "%s"
+						}
 					}
 				}
 			}`, interactionSid, interactionChannelSid, interactionChannelSid, conversationSid, interactionSid)),

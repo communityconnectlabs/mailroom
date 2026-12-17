@@ -129,16 +129,28 @@ func TestCreateInteraction(t *testing.T) {
 			httpx.NewMockResponse(201, nil, `{
 				"sid": "KD11111111111111111111111111111111",
 				"channel": {
-					"sid": "UO22222222222222222222222222222222",
 					"type": "chat"
 				},
 				"routing": {
 					"properties": {
 						"sid": "WT1d187abc335f7f16ff050a66f9b6a6b2",
-						"attributes": "{\"flexInteractionChannelSid\":\"UO22222222222222222222222222222222\",\"conversationSid\":\"CH6442c09c93ba4d13966fa42e9b78f620\",\"flexInteractionSid\":\"KD11111111111111111111111111111111\"}"
+						"attributes": {
+							"flexInteractionChannelSid": "UO22222222222222222222222222222222",
+							"conversationSid": "CH6442c09c93ba4d13966fa42e9b78f620",
+							"flexInteractionSid": "KD11111111111111111111111111111111"
+						}
 					}
 				},
 				"url": "https://flex-api.twilio.com/v1/Interactions/KD11111111111111111111111111111111"
+			}`),
+			httpx.NewMockResponse(201, nil, `{
+				"sid": "KD33333333333333333333333333333333",
+				"channel": {"type": "chat"},
+				"routing": {
+					"properties": {
+						"attributes": "{\"flexInteractionChannelSid\":\"UO44444444444444444444444444444444\"}"
+					}
+				}
 			}`),
 		},
 	}))
@@ -172,6 +184,10 @@ func TestCreateInteraction(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "KD11111111111111111111111111111111", interaction.Sid)
 	assert.Equal(t, "UO22222222222222222222222222222222", twilioflex.InteractionChannelSidFromResponse(interaction))
+
+	interaction, _, err = client.CreateInteraction(params)
+	assert.NoError(t, err)
+	assert.Equal(t, "UO44444444444444444444444444444444", twilioflex.InteractionChannelSidFromResponse(interaction))
 }
 
 func TestCreateMessage(t *testing.T) {

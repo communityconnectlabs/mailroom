@@ -60,7 +60,7 @@
     "label": "create message with attachments if everything is correct",
     "method": "POST",
     "path": "/mr/tickets/types/twilioflex/event_callback/07d1b73e-2e36-4c0a-9cb8-6baf714c09e4/$cathy_ticket_uuid$",
-    "body": "MediaSid=ME59b872f1e52fbd6fe6ad956bbb4fa9bd&MediaSize=153575&EventType=onMessageAdded&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-14T19%3A48%3A35.727Z&Index=3&From=agent1&Author=agent1&MessageSid=IM8c57eaf105f34905883b1192e9499641&AccountSid=AC81d44315e19273181bdaefac12cd3c12&Source=SDK&ConversationSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&RetryCount=0&MediaContentType=image%2Fjpeg&WebhookType=webhook&MediaFilename=dummy_image.jpg&Body=&WebhookSid=WH4ab46f21e24d4b58b8e3b3a20ce6a1ec",
+    "body": "Media=%5B%7B%22Sid%22%3A%22ME59b872f1e52fbd6fe6ad956bbb4fa9bd%22%2C%22ContentType%22%3A%22image%2Fjpeg%22%2C%22Filename%22%3A%22dummy_image.jpg%22%2C%22Size%22%3A153575%7D%5D&EventType=onMessageAdded&InstanceSid=IS83760ec293f6814bc6f5de5612f21fc2&Attributes=%7B%7D&DateCreated=2022-03-14T19%3A48%3A35.727Z&Index=3&From=agent1&Author=agent1&MessageSid=IM8c57eaf105f34905883b1192e9499641&AccountSid=AC81d44315e19273181bdaefac12cd3c12&Source=SDK&ConversationSid=CH1880a9cde40c4dbb88dd97fc3aedac08&ChannelSid=CH1880a9cde40c4dbb88dd97fc3aedac08&RetryCount=0&WebhookType=webhook&Body=&WebhookSid=WH4ab46f21e24d4b58b8e3b3a20ce6a1ec",
     "http_mocks": {
       "https://mcs.us1.twilio.com/v1/Services/IS83760ec293f6814bc6f5de5612f21fc2/Media/ME59b872f1e52fbd6fe6ad956bbb4fa9bd": [
         {
