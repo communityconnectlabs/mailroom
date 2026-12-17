@@ -15,10 +15,11 @@ import (
 
 	"github.com/nyaruka/gocommon/httpx"
 	"github.com/nyaruka/gocommon/jsonx"
-	"github.com/nyaruka/mailroom/core/models"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/utils"
+	"github.com/nyaruka/mailroom/core/models"
 	"github.com/nyaruka/mailroom/runtime"
+	"github.com/nyaruka/mailroom/services/tickets"
 )
 
 const (
@@ -27,6 +28,7 @@ const (
 	configurationAccountSid     = "account_sid"
 	configurationChatServiceSid = "chat_service_sid"
 	configurationWorkspaceSid   = "workspace_sid"
+	configurationWorkflowSid    = "workflow_sid"
 	configurationFlexFlowSid    = "flex_flow_sid"
 )
 
@@ -61,23 +63,26 @@ type service struct {
 	redactor utils.Redactor
 }
 
-// newService creates a new twilio flex ticket service
+// NewService creates a new Twilio Flex ticket service using Conversations + Interactions.
 func NewService(rtCfg *runtime.Config, httpClient *http.Client, httpRetries *httpx.RetryConfig, ticketer *flows.Ticketer, config map[string]string) (models.TicketService, error) {
 	authToken := config[configurationAuthToken]
 	accountSid := config[configurationAccountSid]
 	chatServiceSid := config[configurationChatServiceSid]
 	workspaceSid := config[configurationWorkspaceSid]
+	workflowSid := config[configurationWorkflowSid]
 	flexFlowSid := config[configurationFlexFlowSid]
 
+	// workflow_sid is required to open new tickets (Interactions), but optional when
+	// loading the ticketer for webhook handling so existing configs keep working.
 	if authToken != "" && accountSid != "" && chatServiceSid != "" && workspaceSid != "" {
 		if err := initDB(rtCfg.DB); err != nil {
 			return nil, err
 		}
 
 		return &service{
-			client:   NewClient(httpClient, httpRetries, authToken, accountSid, chatServiceSid, workspaceSid, flexFlowSid),
+			client:   NewClient(httpClient, httpRetries, authToken, accountSid, chatServiceSid, workspaceSid, workflowSid, flexFlowSid),
 			ticketer: ticketer,
-			redactor: utils.NewRedactor(flows.RedactionMask, authToken, accountSid, chatServiceSid, workspaceSid),
+			redactor: utils.NewRedactor(flows.RedactionMask, authToken, accountSid, chatServiceSid, workspaceSid, workflowSid),
 			rtConfig: rtCfg,
 		}, nil
 	}
@@ -85,64 +90,36 @@ func NewService(rtCfg *runtime.Config, httpClient *http.Client, httpRetries *htt
 	return nil, errors.New("missing auth_token or account_sid or chat_service_sid or workspace_sid in twilio flex config")
 }
 
-// Open opens a ticket which for Twilioflex means create a Chat Channel associated to a Chat User
+// Open opens a ticket by creating a Conversation, webhook, history, and Flex Interaction.
 func (s *service) Open(session flows.Session, topic *flows.Topic, body string, assignee *flows.User, logHTTP flows.HTTPLogCallback) (*flows.Ticket, error) {
+	if s.client.workflowSid == "" {
+		return nil, errors.New("missing workflow_sid in twilio flex config")
+	}
+
 	ticket := flows.OpenTicket(s.ticketer, topic, body, assignee)
 	contact := session.Contact()
-	chatUser := &CreateChatUserParams{
-		Identity:     fmt.Sprint(contact.ID()),
-		FriendlyName: contact.Name(),
-	}
-	contactUser, trace, err := s.client.FetchUser(chatUser.Identity)
+	identity := fmt.Sprint(contact.ID())
+	// Prefer contact name; fall back to URN (or contact id when org redacts URNs)
+	friendlyName := tickets.GetContactDisplay(session.Environment(), contact)
 
-	if trace != nil {
-		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
-	}
-
-	if err != nil && trace.Response.StatusCode != 404 {
-		return nil, errors.Wrapf(err, "failed to get twilio chat user")
-	}
-
-	if contactUser == nil {
-		_, trace, err := s.client.CreateUser(chatUser)
-		if trace != nil {
-			logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
-		}
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to create twilio chat user")
-		}
-	}
-
-	flexChannelParams := &CreateFlexChannelParams{
-		FlexFlowSid:          s.client.flexFlowSid,
-		Identity:             fmt.Sprint(contact.ID()),
-		ChatUserFriendlyName: contact.Name(),
-		ChatFriendlyName:     contact.Name(),
-	}
-
-	extra := &struct {
-		Department   string                 `json:"department"`
-		CustomFields map[string]interface{} `json:"custom_fields"`
-	}{}
-
-	err = jsonx.Unmarshal([]byte(body), extra)
-	if err == nil {
-		taskAttributes := map[string]interface{}{
-			"department":    extra.Department,
-			"custom_fields": extra.CustomFields,
-		}
-
-		if attributes, err := jsonx.Marshal(taskAttributes); err == nil {
-			flexChannelParams.TaskAttributes = string(attributes)
-		}
-	}
-
-	newFlexChannel, trace, err := s.client.CreateFlexChannel(flexChannelParams)
+	conversation, trace, err := s.client.CreateConversation(&CreateConversationParams{
+		FriendlyName: friendlyName,
+	})
 	if trace != nil {
 		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
 	}
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to create twilio flex chat channel")
+		return nil, errors.Wrap(err, "failed to create twilio conversation")
+	}
+
+	_, trace, err = s.client.CreateParticipant(conversation.Sid, &CreateParticipantParams{
+		Identity: identity,
+	})
+	if trace != nil {
+		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create twilio conversation participant")
 	}
 
 	callbackURL := fmt.Sprintf(
@@ -152,19 +129,17 @@ func (s *service) Open(session flows.Session, topic *flows.Topic, body string, a
 		ticket.UUID(),
 	)
 
-	channelWebhook := &CreateChatChannelWebhookParams{
-		ConfigurationUrl:        callbackURL,
-		ConfigurationFilters:    []string{"onMessageSent", "onChannelUpdated", "onMediaMessageSent"},
-		ConfigurationMethod:     "POST",
-		ConfigurationRetryCount: 0,
-		Type:                    "webhook",
-	}
-	_, trace, err = s.client.CreateFlexChannelWebhook(channelWebhook, newFlexChannel.Sid)
+	_, trace, err = s.client.CreateConversationWebhook(conversation.Sid, &CreateConversationWebhookParams{
+		Target:               "webhook",
+		ConfigurationUrl:     callbackURL,
+		ConfigurationMethod:  "POST",
+		ConfigurationFilters: []string{"onMessageAdded", "onConversationStateUpdated"},
+	})
 	if trace != nil {
 		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
 	}
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to create channel webhook")
+		return nil, errors.Wrap(err, "failed to create conversation webhook")
 	}
 
 	// get messages for history
@@ -176,19 +151,18 @@ func (s *service) Open(session flows.Session, topic *flows.Topic, body string, a
 		return nil, errors.Wrap(err, "failed to get history messages")
 	}
 
-	// send history
+	// send history (without X-Twilio-Webhook-Enabled so these do not echo back)
 	for _, msg := range msgs {
-		m := &CreateChatMessageParams{
+		m := &CreateConversationMessageParams{
 			Body:        msg.Text(),
-			ChannelSid:  newFlexChannel.Sid,
 			DateCreated: msg.CreatedOn().Format(time.RFC3339),
 		}
 		if msg.Direction() == "I" {
-			m.From = fmt.Sprint(contact.ID())
+			m.Author = identity
 		} else {
-			m.From = "Bot"
+			m.Author = "Bot"
 		}
-		_, trace, err = s.client.CreateMessage(m)
+		_, trace, err = s.client.CreateMessage(conversation.Sid, m)
 		if trace != nil {
 			logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
 		}
@@ -197,62 +171,141 @@ func (s *service) Open(session flows.Session, topic *flows.Topic, body string, a
 		}
 	}
 
-	ticket.SetExternalID(newFlexChannel.Sid)
+	taskAttributes := map[string]interface{}{
+		"from": identity,
+		"name": friendlyName,
+	}
+
+	extra := &struct {
+		Department   string                 `json:"department"`
+		CustomFields map[string]interface{} `json:"custom_fields"`
+	}{}
+	if err := jsonx.Unmarshal([]byte(body), extra); err == nil {
+		if extra.Department != "" {
+			taskAttributes["department"] = extra.Department
+		}
+		if extra.CustomFields != nil {
+			taskAttributes["custom_fields"] = extra.CustomFields
+		}
+	}
+
+	// Flex agent closes fire onChannelStatusUpdated on the Interaction webhook, not only
+	// Conversations onConversationStateUpdated. Register a per-ticket Interaction webhook.
+	config, trace, err := s.client.FetchConfiguration()
+	if trace != nil {
+		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to fetch twilio flex configuration")
+	}
+	if config.FlexInstanceSid == "" {
+		return nil, errors.New("twilio flex configuration missing flex_instance_sid")
+	}
+
+	interactionWebhook, trace, err := s.client.CreateInteractionWebhook(config.FlexInstanceSid, &CreateInteractionWebhookParams{
+		Type:          "interaction",
+		WebhookUrl:    callbackURL,
+		WebhookMethod: "POST",
+		WebhookEvents: []string{"onChannelStatusUpdated"},
+		FriendlyName:  fmt.Sprintf("mailroom-ticket-%s", ticket.UUID()),
+	})
+	if trace != nil {
+		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create twilio flex interaction webhook")
+	}
+	if interactionWebhook.Ttid == "" {
+		return nil, errors.New("twilio flex interaction webhook response missing ttid")
+	}
+
+	interaction, trace, err := s.client.CreateInteraction(&CreateInteractionParams{
+		Channel: InteractionChannelParams{
+			Type:        "chat",
+			InitiatedBy: "customer",
+			Properties: map[string]interface{}{
+				"media_channel_sid": conversation.Sid,
+			},
+		},
+		Routing: InteractionRoutingParams{
+			Properties: InteractionRoutingProperties{
+				WorkspaceSid:          s.client.workspaceSid,
+				WorkflowSid:           s.client.workflowSid,
+				TaskChannelUniqueName: "chat",
+				Attributes:            taskAttributes,
+			},
+		},
+		WebhookTtids: []string{interactionWebhook.Ttid},
+	})
+	if trace != nil {
+		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create twilio flex interaction")
+	}
+
+	interactionChannelSid := InteractionChannelSidFromResponse(interaction)
+	if interaction.Sid == "" || interactionChannelSid == "" {
+		return nil, errors.New("twilio flex interaction response missing interaction or channel sid")
+	}
+
+	ticket.SetExternalID(FormatExternalID(conversation.Sid, interaction.Sid, interactionChannelSid))
 	return ticket, nil
 }
 
 func (s *service) Forward(ticket *models.Ticket, msgUUID flows.MsgUUID, text string, attachments []utils.Attachment, logHTTP flows.HTTPLogCallback) error {
 	identity := fmt.Sprint(ticket.ContactID())
+	conversationSid, _, _ := ParseExternalID(string(ticket.ExternalID()))
 
-	if len(attachments) > 0 {
-		mediaAttachements := []CreateMediaParams{}
-		for _, attachment := range attachments {
-			attUrl := attachment.URL()
-			req, err := http.NewRequest("GET", attUrl, nil)
-			resp, err := httpx.DoTrace(s.client.httpClient, req, s.client.httpRetries, nil, -1)
-			if err != nil {
-				return err
-			}
-
-			parsedURL, err := url.Parse(attUrl)
-			if err != nil {
-				return err
-			}
-			filename := path.Base(parsedURL.Path)
-
-			media := CreateMediaParams{
-				FileName: filename,
-				Media:    resp.ResponseBody,
-				Author:   identity,
-			}
-
-			mediaAttachements = append(mediaAttachements, media)
+	// Download every attachment first so a later download failure does not leave a partial reply.
+	mediaParams := make([]CreateMediaParams, 0, len(attachments))
+	for _, attachment := range attachments {
+		attURL := attachment.URL()
+		req, err := http.NewRequest("GET", attURL, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := httpx.DoTrace(s.client.httpClient, req, s.client.httpRetries, nil, -1)
+		if err != nil {
+			return err
 		}
 
-		for _, mediaParams := range mediaAttachements {
-			media, trace, err := s.client.CreateMedia(&mediaParams)
-			if err != nil {
-				return err
-			}
+		parsedURL, err := url.Parse(attURL)
+		if err != nil {
+			return err
+		}
+
+		mediaParams = append(mediaParams, CreateMediaParams{
+			FileName: path.Base(parsedURL.Path),
+			Media:    resp.ResponseBody,
+			Author:   identity,
+		})
+	}
+
+	for i := range mediaParams {
+		media, trace, err := s.client.CreateMedia(&mediaParams[i])
+		if err != nil {
+			return err
+		}
+		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
+
+		_, trace, err = s.client.CreateMessage(conversationSid, &CreateConversationMessageParams{
+			Author:   identity,
+			MediaSid: media.Sid,
+		})
+		if trace != nil {
 			logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
-
-			msg := &CreateChatMessageParams{
-				From:       identity,
-				ChannelSid: string(ticket.ExternalID()),
-				MediaSid:   media.Sid,
-			}
-			_, trace, err = s.client.CreateMessage(msg)
 		}
-
+		if err != nil {
+			return errors.Wrap(err, "error calling Twilio")
+		}
 	}
 
 	if strings.TrimSpace(text) != "" {
-		msg := &CreateChatMessageParams{
-			From:       identity,
-			Body:       text,
-			ChannelSid: string(ticket.ExternalID()),
-		}
-		_, trace, err := s.client.CreateMessage(msg)
+		_, trace, err := s.client.CreateMessage(conversationSid, &CreateConversationMessageParams{
+			Author: identity,
+			Body:   text,
+		})
 		if trace != nil {
 			logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
 		}
@@ -266,15 +319,13 @@ func (s *service) Forward(ticket *models.Ticket, msgUUID flows.MsgUUID, text str
 
 func (s *service) Close(tickets []*models.Ticket, logHTTP flows.HTTPLogCallback) error {
 	for _, t := range tickets {
-		flexChannel, trace, err := s.client.FetchFlexChannel(string(t.ExternalID()))
-		if trace != nil {
-			logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
-		}
-		if err != nil {
-			return errors.Wrap(err, "error calling Twilio API")
+		_, interactionSid, channelSid := ParseExternalID(string(t.ExternalID()))
+		// Legacy tickets stored only a channel/conversation SID; Interaction close is unavailable.
+		if interactionSid == "" || channelSid == "" {
+			continue
 		}
 
-		_, trace, err = s.client.CompleteTask(flexChannel.TaskSid)
+		_, trace, err := s.client.CloseInteractionChannel(interactionSid, channelSid)
 		if trace != nil {
 			logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, s.redactor))
 		}

@@ -3,7 +3,9 @@ package twilioflex
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi"
@@ -23,25 +25,49 @@ func init() {
 }
 
 type eventCallbackRequest struct {
-	EventType        string     `json:"event_type,omitempty"`
-	InstanceSid      string     `json:"instance_sid,omitempty"`
-	Attributes       string     `json:"attributes,omitempty"`
-	DateCreated      *time.Time `json:"date_created,omitempty"`
-	Index            int        `json:"index,omitempty"`
-	From             string     `json:"from,omitempty"`
-	MessageSid       string     `json:"message_sid,omitempty"`
-	AccountSid       string     `json:"account_sid,omitempty"`
-	Source           string     `json:"source,omitempty"`
-	ChannelSid       string     `json:"channel_sid,omitempty"`
-	ClientIdentity   string     `json:"client_identity,omitempty"`
-	RetryCount       int        `json:"retry_count,omitempty"`
-	WebhookType      string     `json:"webhook_type,omitempty"`
-	Body             string     `json:"body,omitempty"`
-	WebhookSid       string     `json:"webhook_sid,omitempty"`
-	MediaSid         string     `json:"media_sid,omitempty"`
-	MediaSize        string     `json:"media_size,omitempty"`
-	MediaContentType string     `json:"media_content_type,omitempty"`
-	MediaFilename    string     `json:"media_filename,omitempty"`
+	EventType        string     `form:"EventType"`
+	InstanceSid      string     `form:"InstanceSid"`
+	Attributes       string     `form:"Attributes"`
+	DateCreated      *time.Time `form:"DateCreated"`
+	Index            int        `form:"Index"`
+	From             string     `form:"From"`
+	Author           string     `form:"Author"`
+	MessageSid       string     `form:"MessageSid"`
+	AccountSid       string     `form:"AccountSid"`
+	Source           string     `form:"Source"`
+	ChannelSid       string     `form:"ChannelSid"`
+	ConversationSid  string     `form:"ConversationSid"`
+	ClientIdentity   string     `form:"ClientIdentity"`
+	RetryCount       int        `form:"RetryCount"`
+	WebhookType      string     `form:"WebhookType"`
+	Body             string     `form:"Body"`
+	WebhookSid       string     `form:"WebhookSid"`
+	Media            string     `form:"Media"` // JSON array of media objects from Conversations webhooks
+	MediaSid         string     `form:"MediaSid"`
+	MediaSize        string     `form:"MediaSize"`
+	MediaContentType string     `form:"MediaContentType"`
+	MediaFilename    string     `form:"MediaFilename"`
+	StateFrom        string     `form:"StateFrom"`
+	StateTo          string     `form:"StateTo"`
+	// Flex Interaction webhook fields (onChannelStatusUpdated)
+	InteractionSid  string `form:"InteractionSid"`
+	ChannelStatus   string `form:"ChannelStatus"`
+	MediaChannelSid string `form:"MediaChannelSid"`
+}
+
+type callbackMedia struct {
+	Sid         string `json:"Sid"`
+	SidAlt      string `json:"sid"`
+	ContentType string `json:"ContentType"`
+	Filename    string `json:"Filename"`
+	Size        int    `json:"Size"`
+}
+
+func (m callbackMedia) sid() string {
+	if m.Sid != "" {
+		return m.Sid
+	}
+	return m.SidAlt
 }
 
 func handleEventCallback(ctx context.Context, rt *runtime.Runtime, r *http.Request, l *models.HTTPLogger) (interface{}, int, error) {
@@ -74,47 +100,57 @@ func handleEventCallback(ctx context.Context, rt *runtime.Runtime, r *http.Reque
 	}
 
 	switch request.EventType {
-	case "onMessageSent":
-		_, err = tickets.SendReply(ctx, rt, ticket, request.Body, []*tickets.File{})
-		if err != nil {
-			return err, http.StatusBadRequest, nil
+	case "onMessageAdded":
+		author := request.Author
+		if author == "" {
+			author = request.From
 		}
-	case "onMediaMessageSent":
-		config := ticketer.Config
-		authToken := config(configurationAuthToken)
-		accountSid := config(configurationAccountSid)
-		chatServiceSid := config(configurationChatServiceSid)
-		workspaceSid := config(configurationWorkspaceSid)
-		flexFlowSid := config(configurationFlexFlowSid)
-
-		client := NewClient(http.DefaultClient, nil, authToken, accountSid, chatServiceSid, workspaceSid, flexFlowSid)
-
-		mediaContent, _, err := client.FetchMedia(request.MediaSid)
-		if err != nil {
-			return err, http.StatusBadRequest, nil
-		}
-		file, err := tickets.FetchFile(mediaContent.Links.ContentDirectTemporary, nil)
-		file.ContentType = mediaContent.ContentType
-
-		message, _, err := client.FetchMessage(request.MessageSid, request.ChannelSid)
-		if err != nil {
-			return err, http.StatusBadRequest, nil
+		// ignore messages authored by the contact (forwarded traffic / history echoes)
+		if author == fmt.Sprint(ticket.ContactID()) {
+			return map[string]string{"status": "ignored"}, http.StatusOK, nil
 		}
 
-		if err != nil {
-			return errors.Wrapf(err, "error fetching ticket file '%s'", mediaContent.Links.ContentDirectTemporary), http.StatusBadRequest, nil
+		mediaSIDs := mediaSIDsFromCallback(request)
+		files := make([]*tickets.File, 0, len(mediaSIDs))
+		if len(mediaSIDs) > 0 {
+			authToken := ticketer.Config(configurationAuthToken)
+			accountSid := ticketer.Config(configurationAccountSid)
+			chatServiceSid := ticketer.Config(configurationChatServiceSid)
+			workspaceSid := ticketer.Config(configurationWorkspaceSid)
+			workflowSid := ticketer.Config(configurationWorkflowSid)
+			flexFlowSid := ticketer.Config(configurationFlexFlowSid)
+
+			client := NewClient(http.DefaultClient, nil, authToken, accountSid, chatServiceSid, workspaceSid, workflowSid, flexFlowSid)
+
+			for _, mediaSID := range mediaSIDs {
+				mediaContent, _, err := client.FetchMedia(mediaSID)
+				if err != nil {
+					return err, http.StatusBadRequest, nil
+				}
+				file, err := tickets.FetchFile(mediaContent.Links.ContentDirectTemporary, nil)
+				if err != nil {
+					return errors.Wrapf(err, "error fetching ticket file '%s'", mediaContent.Links.ContentDirectTemporary), http.StatusBadRequest, nil
+				}
+				file.ContentType = mediaContent.ContentType
+				files = append(files, file)
+			}
 		}
-		_, err = tickets.SendReply(ctx, rt, ticket, message.Body, []*tickets.File{file})
+
+		_, err = tickets.SendReply(ctx, rt, ticket, request.Body, files)
 		if err != nil {
 			return err, http.StatusBadRequest, nil
 		}
-	case "onChannelUpdated":
-		jsonMap := make(map[string]interface{})
-		err = json.Unmarshal([]byte(request.Attributes), &jsonMap)
-		if err != nil {
-			return err, http.StatusBadRequest, nil
+	case "onConversationStateUpdated":
+		// Backup path: Conversation moved to inactive/closed (e.g. inactivity timer).
+		if request.StateTo == "inactive" || request.StateTo == "closed" {
+			err = tickets.Close(ctx, rt, oa, ticket, false, nil)
+			if err != nil {
+				return err, http.StatusBadRequest, nil
+			}
 		}
-		if jsonMap["status"] == "INACTIVE" {
+	case "onChannelStatusUpdated":
+		// Primary Flex-side close: agent completes/closes the Interaction channel in Flex UI.
+		if strings.EqualFold(request.ChannelStatus, "closed") {
 			err = tickets.Close(ctx, rt, oa, ticket, false, nil)
 			if err != nil {
 				return err, http.StatusBadRequest, nil
@@ -122,4 +158,23 @@ func handleEventCallback(ctx context.Context, rt *runtime.Runtime, r *http.Reque
 		}
 	}
 	return map[string]string{"status": "handled"}, http.StatusOK, nil
+}
+
+// mediaSIDsFromCallback prefers the Conversations Media JSON array, with legacy MediaSid as fallback.
+func mediaSIDsFromCallback(request *eventCallbackRequest) []string {
+	sids := make([]string, 0)
+	if request.Media != "" {
+		var mediaItems []callbackMedia
+		if err := json.Unmarshal([]byte(request.Media), &mediaItems); err == nil {
+			for _, item := range mediaItems {
+				if sid := item.sid(); sid != "" {
+					sids = append(sids, sid)
+				}
+			}
+		}
+	}
+	if len(sids) == 0 && request.MediaSid != "" {
+		sids = append(sids, request.MediaSid)
+	}
+	return sids
 }

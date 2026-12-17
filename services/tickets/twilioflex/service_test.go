@@ -12,6 +12,7 @@ import (
 	"github.com/nyaruka/gocommon/httpx"
 	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/assets"
+	"github.com/nyaruka/goflow/assets/static"
 	"github.com/nyaruka/goflow/envs"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/test"
@@ -22,7 +23,6 @@ import (
 	"github.com/nyaruka/mailroom/testsuite/testdata"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/nyaruka/goflow/assets/static"
 )
 
 func TestOpenAndForward(t *testing.T) {
@@ -39,142 +39,76 @@ func TestOpenAndForward(t *testing.T) {
 
 	uuids.SetGenerator(uuids.NewSeededGenerator(12345))
 
+	conversationSid := "CH6442c09c93ba4d13966fa42e9b78f620"
+	interactionSid := "KD11111111111111111111111111111111"
+	interactionChannelSid := "UO22222222222222222222222222222222"
+	forwardConversationSid := "CH180fa48ef2ba40a08fa5c9fb5c8ddd99"
+
 	httpx.SetRequestor(httpx.NewMockRequestor(map[string][]httpx.MockResponse{
-		"https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Users/1234567": {
-			httpx.NewMockResponse(404, nil, `{
-				"code": 20404,
-				"message": "The requested resource /Services/IS83760ec293f6814bc6f5de5612f21fc2/Users/1234567 was not found",
-				"more_info": "https://www.twilio.com/docs/errors/20404",
-				"status": 404
+		fmt.Sprintf("https://conversations.twilio.com/v1/Services/%s/Conversations", serviceSid): {
+			httpx.NewMockResponse(201, nil, `{
+				"sid": "CH6442c09c93ba4d13966fa42e9b78f620",
+				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
+				"chat_service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
+				"friendly_name": "Cathy",
+				"state": "active"
 			}`),
 		},
-		"https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Users": {
+		fmt.Sprintf("https://conversations.twilio.com/v1/Services/%s/Conversations/%s/Participants", serviceSid, conversationSid): {
 			httpx.NewMockResponse(201, nil, `{
-				"is_notifiable": null,
-				"date_updated": "2022-03-08T22:18:23Z",
-				"is_online": null,
-				"friendly_name": "dummy user",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Users/USf4015a97250d482889459f8e8819e09f",
-				"date_created": "2022-03-08T22:18:23Z",
-				"role_sid": "RL6f3f490b35534130845f98202673ffb9",
-				"sid": "USf4015a97250d482889459f8e8819e09f",
-				"attributes": "{}",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"joined_channels_count": 0,
-				"identity": "10000",
-				"links": {
-					"user_channels": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Users/USf4015a97250d482889459f8e8819e09f/Channels",
-					"user_bindings": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Users/USf4015a97250d482889459f8e8819e09f/Bindings"
+				"sid": "MBf4015a97250d482889459f8e8819e09f",
+				"conversation_sid": "CH6442c09c93ba4d13966fa42e9b78f620",
+				"identity": "1234567"
+			}`),
+		},
+		fmt.Sprintf("https://conversations.twilio.com/v1/Services/%s/Conversations/%s/Webhooks", serviceSid, conversationSid): {
+			httpx.NewMockResponse(201, nil, `{
+				"sid": "WHa8a9ae86063e494d9f3b754a8da85f8e",
+				"conversation_sid": "CH6442c09c93ba4d13966fa42e9b78f620",
+				"target": "webhook",
+				"configuration": {
+					"url": "https://mailroom.com/mr/tickets/types/twilioflex/event_callback/1234/4567",
+					"method": "POST",
+					"filters": ["onMessageAdded", "onConversationStateUpdated"]
 				}
 			}`),
 		},
-		"https://flex-api.twilio.com/v1/Channels": {
-			httpx.NewMockResponse(201, nil, `{
-				"task_sid": "WT1d187abc335f7f16ff050a66f9b6a6b2",
-				"flex_flow_sid": "FOedbb8c9e54f04afaef409246f728a44d",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"user_sid": "USf4015a97250d482889459f8e8819e09f",
-				"url": "https://flex-api.twilio.com/v1/Channels/CH6442c09c93ba4d13966fa42e9b78f620",
-				"date_updated": "2022-03-08T22:38:30Z",
-				"sid": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"date_created": "2022-03-08T22:38:30Z"
-			}`),
-		},
-		"https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH6442c09c93ba4d13966fa42e9b78f620/Webhooks": {
-			httpx.NewMockResponse(201, nil, `{
-				"channel_sid": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH6442c09c93ba4d13966fa42e9b78f620/Webhooks/WHa8a9ae86063e494d9f3b754a8da85f8e",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"date_updated": "2022-03-09T19:54:49Z",
-				"configuration": {
-					"url": "https://mailroom.com/mr/tickets/types/twilioflex/event_callback/1234/4567",
-					"retry_count": 1,
-					"method": "POST",
-					"filters": [
-						"onMessageSent"
-					]
-				},
-				"sid": "WHa8a9ae86063e494d9f3b754a8da85f8e",
-				"date_created": "2022-03-09T19:54:49Z",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"type": "webhook"
-			}`),
-		},
-		"https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH6442c09c93ba4d13966fa42e9b78f620/Messages": {
-			httpx.NewMockResponse(201, nil, `{
-				"body": "Hi! I'll try to help you!",
-				"index": 0,
-				"channel_sid": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"from": "10000",
-				"date_updated": "2022-03-09T20:27:47Z",
-				"type": "text",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"to": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"last_updated_by": null,
-				"date_created": "2022-03-09T20:27:47Z",
-				"media": null,
-				"sid": "IM8842e723153b459b9e03a0bae87298d8",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH6442c09c93ba4d13966fa42e9b78f620/Messages/IM8842e723153b459b9e03a0bae87298d8",
-				"attributes": "{}",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"was_edited": false
-			}`),
-			httpx.NewMockResponse(201, nil, `{
-				"body": "Where are you from?",
-				"index": 0,
-				"channel_sid": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"from": "10000",
-				"date_updated": "2022-03-09T20:27:47Z",
-				"type": "text",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"to": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"last_updated_by": null,
-				"date_created": "2022-03-09T20:27:47Z",
-				"media": null,
-				"sid": "IM8842e723153b459b9e03a0bae87298d8",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH6442c09c93ba4d13966fa42e9b78f620/Messages/IM8842e723153b459b9e03a0bae87298d8",
-				"attributes": "{}",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"was_edited": false
-			}`),
-			httpx.NewMockResponse(201, nil, `{
-				"body": "I'm from Brazil",
-				"index": 0,
-				"channel_sid": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"from": "10000",
-				"date_updated": "2022-03-09T20:27:47Z",
-				"type": "text",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"to": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"last_updated_by": null,
-				"date_created": "2022-03-09T20:27:47Z",
-				"media": null,
-				"sid": "IM8842e723153b459b9e03a0bae87298d8",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH6442c09c93ba4d13966fa42e9b78f620/Messages/IM8842e723153b459b9e03a0bae87298d8",
-				"attributes": "{}",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"was_edited": false
-			}`),
+		fmt.Sprintf("https://conversations.twilio.com/v1/Services/%s/Conversations/%s/Messages", serviceSid, conversationSid): {
+			httpx.NewMockResponse(201, nil, `{"sid":"IM1","body":"Hi! I'll try to help you!","author":"Bot"}`),
+			httpx.NewMockResponse(201, nil, `{"sid":"IM2","body":"Where are you from?","author":"Bot"}`),
+			httpx.NewMockResponse(201, nil, `{"sid":"IM3","body":"I'm from Brazil","author":"1234567"}`),
 			httpx.MockConnectionError,
-			httpx.NewMockResponse(201, nil, `{
-				"body": "It's urgent",
-				"index": 0,
-				"channel_sid": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"from": "10000",
-				"date_updated": "2022-03-09T20:27:47Z",
-				"type": "text",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"to": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"last_updated_by": null,
-				"date_created": "2022-03-09T20:27:47Z",
-				"media": null,
-				"sid": "IM8842e723153b459b9e03a0bae87298d8",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH6442c09c93ba4d13966fa42e9b78f620/Messages/IM8842e723153b459b9e03a0bae87298d8",
-				"attributes": "{}",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"was_edited": false
+			httpx.NewMockResponse(201, nil, `{"sid":"IM4","body":"It's urgent","author":"10000"}`),
+		},
+		"https://flex-api.twilio.com/v1/Configuration": {
+			httpx.NewMockResponse(200, nil, `{
+				"account_sid": "AC81d44315e19273181bdaefac12cd3c12",
+				"flex_instance_sid": "GO11111111111111111111111111111111"
 			}`),
+		},
+		"https://flex-api.twilio.com/v1/Instances/GO11111111111111111111111111111111/InteractionWebhooks": {
+			httpx.NewMockResponse(201, nil, `{
+				"ttid": "flex_interactionwebhook_test123",
+				"type": "interaction",
+				"webhook_url": "https://mailroom.com/mr/tickets/types/twilioflex/event_callback/1234/4567",
+				"webhook_events": ["onChannelStatusUpdated"]
+			}`),
+		},
+		"https://flex-api.twilio.com/v1/Interactions": {
+			httpx.NewMockResponse(201, nil, fmt.Sprintf(`{
+				"sid": "%s",
+				"channel": {"sid": "%s", "type": "chat"},
+				"routing": {
+					"properties": {
+						"sid": "WT1d187abc335f7f16ff050a66f9b6a6b2",
+						"attributes": {
+							"flexInteractionChannelSid": "%s",
+							"conversationSid": "%s",
+							"flexInteractionSid": "%s"
+						}
+					}
+				}
+			}`, interactionSid, interactionChannelSid, interactionChannelSid, conversationSid, interactionSid)),
 		},
 		"https://link.to/dummy_image.jpg": {
 			httpx.NewMockResponse(200, map[string]string{"Content-Type": "image/jpeg"}, `imagebytes`),
@@ -185,153 +119,16 @@ func TestOpenAndForward(t *testing.T) {
 		"https://link.to/dummy_audio.ogg": {
 			httpx.NewMockResponse(200, map[string]string{"Content-Type": "audio/ogg"}, `audiobytes`),
 		},
-		"https://mcs.us1.twilio.com/v1/Services/IS83760ec293f6814bc6f5de5612f21fc2/Media": {
-			httpx.NewMockResponse(201, nil, `{
-				"sid": "ME59b872f1e52fbd6fe6ad956bbb4fa9bd",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"date_created": "2022-03-14T13:10:38.897143-07:00",
-				"date_upload_updated": "2022-03-14T13:10:38.906058-07:00",
-				"date_updated": "2022-03-14T13:10:38.897143-07:00",
-				"links": {
-					"content": "/v1/Services/IS83760ec293f6814bc6f5de5612f21fc2/Media/ME59b872f1e52fbd6fe6ad956bbb4fa9bd/Content"
-				},
-				"size": 153611,
-				"content_type": "image/jpeg",
-				"filename": "dummy_image.jpg",
-				"author": "10000",
-				"category": "media",
-				"message_sid": null,
-				"channel_sid": null,
-				"url": "/v1/Services/IS83760ec293f6814bc6f5de5612f21fc2/Media/ME59b872f1e52fbd6fe6ad956bbb4fa9bd",
-				"is_multipart_upstream": false
-			}`),
-			httpx.NewMockResponse(201, nil, `{
-				"sid": "ME60b872f1e52fbd6fe6ad956bbb4fa9ce",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"date_created": "2022-03-14T13:10:38.897143-07:00",
-				"date_upload_updated": "2022-03-14T13:10:38.906058-07:00",
-				"date_updated": "2022-03-14T13:10:38.897143-07:00",
-				"links": {
-					"content": "/v1/Services/IS83760ec293f6814bc6f5de5612f21fc2/Media/ME60b872f1e52fbd6fe6ad956bbb4fa9ce/Content"
-				},
-				"size": 153611,
-				"content_type": "video/mp4",
-				"filename": "dummy_video.mp4",
-				"author": "10000",
-				"category": "media",
-				"message_sid": null,
-				"channel_sid": null,
-				"url": "/v1/Services/IS83760ec293f6814bc6f5de5612f21fc2/Media/ME60b872f1e52fbd6fe6ad956bbb4fa9ce",
-				"is_multipart_upstream": false
-			}`),
-			httpx.NewMockResponse(201, nil, `{
-				"sid": "ME71b872f1e52fbd6fe6ad956bbb4fa9df",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"date_created": "2022-03-14T13:10:38.897143-07:00",
-				"date_upload_updated": "2022-03-14T13:10:38.906058-07:00",
-				"date_updated": "2022-03-14T13:10:38.897143-07:00",
-				"links": {
-					"content": "/v1/Services/IS83760ec293f6814bc6f5de5612f21fc2/Media/ME71b872f1e52fbd6fe6ad956bbb4fa9df/Content"
-				},
-				"size": 153611,
-				"content_type": "audio/ogg",
-				"filename": "dummy_audio.ogg",
-				"author": "10000",
-				"category": "media",
-				"message_sid": null,
-				"channel_sid": null,
-				"url": "/v1/Services/IS83760ec293f6814bc6f5de5612f21fc2/Media/ME71b872f1e52fbd6fe6ad956bbb4fa9df",
-				"is_multipart_upstream": false
-			}`),
+		fmt.Sprintf("https://mcs.us1.twilio.com/v1/Services/%s/Media", serviceSid): {
+			httpx.NewMockResponse(201, nil, `{"sid":"ME59b872f1e52fbd6fe6ad956bbb4fa9bd","filename":"dummy_image.jpg","content_type":"image/jpeg"}`),
+			httpx.NewMockResponse(201, nil, `{"sid":"ME60b872f1e52fbd6fe6ad956bbb4fa9ce","filename":"dummy_video.mp4","content_type":"video/mp4"}`),
+			httpx.NewMockResponse(201, nil, `{"sid":"ME71b872f1e52fbd6fe6ad956bbb4fa9df","filename":"dummy_audio.ogg","content_type":"audio/ogg"}`),
 		},
-		"https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH180fa48ef2ba40a08fa5c9fb5c8ddd99/Messages": {
-			httpx.NewMockResponse(201, nil, `{
-				"body": null,
-				"index": 0,
-				"channel_sid": "CH180fa48ef2ba40a08fa5c9fb5c8ddd99",
-				"from": "10000",
-				"date_updated": "2022-03-14T20:11:08Z",
-				"type": "media",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"to": "CH180fa48ef2ba40a08fa5c9fb5c8ddd99",
-				"last_updated_by": null,
-				"date_created": "2022-03-14T20:11:08Z",
-				"media": {
-					"size": 153611,
-					"filename": "dummy_image.jpg",
-					"content_type": "image/jpeg",
-					"sid": "ME59b872f1e52fbd6fe6ad956bbb4fa9bd"
-				},
-				"sid": "IMadceb005ef924c728b6abde17d02775c",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH180fa48ef2ba40a08fa5c9fb5c8ddd99/Messages/IMadceb005ef924c728b6abde17d02775c",
-				"attributes": "{}",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"was_edited": false
-			}`),
-			httpx.NewMockResponse(201, nil, `{
-				"body": null,
-				"index": 1,
-				"channel_sid": "CH180fa48ef2ba40a08fa5c9fb5c8ddd99",
-				"from": "10000",
-				"date_updated": "2022-03-14T20:11:08Z",
-				"type": "media",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"to": "CH180fa48ef2ba40a08fa5c9fb5c8ddd99",
-				"last_updated_by": null,
-				"date_created": "2022-03-14T20:11:08Z",
-				"media": {
-					"size": 153611,
-					"filename": "dummy_video.mp4",
-					"content_type": "video/mp4",
-					"sid": "ME60b872f1e52fbd6fe6ad956bbb4fa9ce"
-				},
-				"sid": "IMbcdeb005ef924c728b6abde17d02786d",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH180fa48ef2ba40a08fa5c9fb5c8ddd99/Messages/IMbcdeb005ef924c728b6abde17d02786d",
-				"attributes": "{}",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"was_edited": false
-			}`),
-			httpx.NewMockResponse(201, nil, `{
-				"body": null,
-				"index": 2,
-				"channel_sid": "CH180fa48ef2ba40a08fa5c9fb5c8ddd99",
-				"from": "10000",
-				"date_updated": "2022-03-14T20:11:08Z",
-				"type": "media",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"to": "CH180fa48ef2ba40a08fa5c9fb5c8ddd99",
-				"last_updated_by": null,
-				"date_created": "2022-03-14T20:11:08Z",
-				"media": {
-					"size": 153611,
-					"filename": "dummy_sound.ogg",
-					"content_type": "sound/ogg",
-					"sid": "ME71b872f1e52fbd6fe6ad956bbb4fa9df"
-				},
-				"sid": "IMcedfb005ef924c728b6abde17d02798e",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH180fa48ef2ba40a08fa5c9fb5c8ddd99/Messages/IMcedfb005ef924c728b6abde17d02798e",
-				"attributes": "{}",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"was_edited": false
-			}`),
-			httpx.NewMockResponse(201, nil, `{
-				"body": "It's urgent",
-				"index": 0,
-				"channel_sid": "CH180fa48ef2ba40a08fa5c9fb5c8ddd99",
-				"from": "10000",
-				"date_updated": "2022-03-09T20:27:47Z",
-				"type": "text",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"to": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"last_updated_by": null,
-				"date_created": "2022-03-09T20:27:47Z",
-				"media": null,
-				"sid": "IM8842e723153b459b9e03a0bae87298d8",
-				"url": "https://chat.twilio.com/v2/Services/IS83760ec293f6814bc6f5de5612f21fc2/Channels/CH180fa48ef2ba40a08fa5c9fb5c8ddd99/Messages/IM8842e723153b459b9e03a0bae87298d8",
-				"attributes": "{}",
-				"service_sid": "IS83760ec293f6814bc6f5de5612f21fc2",
-				"was_edited": false
-			}`),
+		fmt.Sprintf("https://conversations.twilio.com/v1/Services/%s/Conversations/%s/Messages", serviceSid, forwardConversationSid): {
+			httpx.NewMockResponse(201, nil, `{"sid":"IMmedia1","author":"10000"}`),
+			httpx.NewMockResponse(201, nil, `{"sid":"IMmedia2","author":"10000"}`),
+			httpx.NewMockResponse(201, nil, `{"sid":"IMmedia3","author":"10000"}`),
+			httpx.NewMockResponse(201, nil, `{"sid":"IMtext","body":"It's urgent","author":"10000"}`),
 		},
 	}))
 
@@ -366,7 +163,7 @@ func TestOpenAndForward(t *testing.T) {
 
 	twilioflex.SetDB(sqlxDB)
 
-	svc, err := twilioflex.NewService(
+	svcMissingWorkflow, err := twilioflex.NewService(
 		rt.Config,
 		http.DefaultClient,
 		nil,
@@ -386,16 +183,37 @@ func TestOpenAndForward(t *testing.T) {
 	require.NoError(t, err)
 	defaultTopic := oa.SessionAssets().Topics().FindByName("General")
 
+	_, err = svcMissingWorkflow.Open(session, defaultTopic, "Where are my cookies?", nil, logger.Log)
+	assert.EqualError(t, err, "missing workflow_sid in twilio flex config")
+
+	svc, err := twilioflex.NewService(
+		rt.Config,
+		http.DefaultClient,
+		nil,
+		ticketer,
+		map[string]string{
+			"auth_token":       authToken,
+			"account_sid":      accountSid,
+			"chat_service_sid": serviceSid,
+			"workspace_sid":    workspaceSid,
+			"workflow_sid":     workflowSid,
+			"flex_flow_sid":    flexFlowSid,
+		},
+	)
+	assert.NoError(t, err)
+
+	logger = &flows.HTTPLogger{}
 	ticket, err := svc.Open(session, defaultTopic, "Where are my cookies?", nil, logger.Log)
 
 	assert.NoError(t, err)
 	assert.Equal(t, flows.TicketUUID("e7187099-7d38-4f60-955c-325957214c42"), ticket.UUID())
 	assert.Equal(t, "General", ticket.Topic().Name())
 	assert.Equal(t, "Where are my cookies?", ticket.Body())
-	assert.Equal(t, "CH6442c09c93ba4d13966fa42e9b78f620", ticket.ExternalID())
-	assert.Equal(t, 7, len(logger.Logs))
+	assert.Equal(t, twilioflex.FormatExternalID(conversationSid, interactionSid, interactionChannelSid), ticket.ExternalID())
+	// conversation + participant + conversation webhook + 3 history msgs + config + interaction webhook + interaction
+	assert.Equal(t, 9, len(logger.Logs))
 
-	dbTicket := models.NewTicket(ticket.UUID(), testdata.Org1.ID, testdata.Cathy.ID, testdata.Twilioflex.ID, "CH6442c09c93ba4d13966fa42e9b78f620", testdata.DefaultTopic.ID, "Where are my cookies?", models.NilUserID, map[string]interface{}{
+	dbTicket := models.NewTicket(ticket.UUID(), testdata.Org1.ID, testdata.Cathy.ID, testdata.Twilioflex.ID, ticket.ExternalID(), testdata.DefaultTopic.ID, "Where are my cookies?", models.NilUserID, map[string]interface{}{
 		"contact-uuid":    string(testdata.Cathy.UUID),
 		"contact-display": "Cathy",
 	})
@@ -408,7 +226,7 @@ func TestOpenAndForward(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(logger.Logs))
 
-	dbTicket2 := models.NewTicket("645eee60-7e84-4a9e-ade3-4fce01ae28f1", testdata.Org1.ID, testdata.Cathy.ID, testdata.Twilioflex.ID, "CH180fa48ef2ba40a08fa5c9fb5c8ddd99", testdata.DefaultTopic.ID, "Where are my cookies?", models.NilUserID, map[string]interface{}{
+	dbTicket2 := models.NewTicket("645eee60-7e84-4a9e-ade3-4fce01ae28f1", testdata.Org1.ID, testdata.Cathy.ID, testdata.Twilioflex.ID, twilioflex.FormatExternalID(forwardConversationSid, interactionSid, interactionChannelSid), testdata.DefaultTopic.ID, "Where are my cookies?", models.NilUserID, map[string]interface{}{
 		"contact-uuid":    string(testdata.Cathy.UUID),
 		"contact-display": "Cathy",
 	})
@@ -421,7 +239,7 @@ func TestOpenAndForward(t *testing.T) {
 	}
 	err = svc.Forward(dbTicket2, flows.MsgUUID("5ga340ae-1fb0-4666-98db-2177fe9bf31c"), "It's urgent", attachments, logger.Log)
 	assert.NoError(t, err)
-	assert.Equal(t, 4, len(logger.Logs))
+	assert.Equal(t, 7, len(logger.Logs))
 }
 
 func TestCloseAndReopen(t *testing.T) {
@@ -431,99 +249,18 @@ func TestCloseAndReopen(t *testing.T) {
 	defer httpx.SetRequestor(httpx.DefaultRequestor)
 
 	uuids.SetGenerator(uuids.NewSeededGenerator(12345))
+
+	interactionSid := "KD11111111111111111111111111111111"
+	channelSid1 := "UO22222222222222222222222222222222"
+	channelSid2 := "UO33333333333333333333333333333333"
+
 	httpx.SetRequestor(httpx.NewMockRequestor(map[string][]httpx.MockResponse{
-		"https://flex-api.twilio.com/v1/Channels/CH6442c09c93ba4d13966fa42e9b78f620": {
+		fmt.Sprintf("https://flex-api.twilio.com/v1/Interactions/%s/Channels/%s", interactionSid, channelSid1): {
 			httpx.MockConnectionError,
-			httpx.NewMockResponse(200, nil, `{
-				"task_sid": "WT1d187abc335f7f16ff050a66f9b6a6b2",
-				"flex_flow_sid": "FOedbb8c9e54f04afaef409246f728a44d",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"user_sid": "USf4015a97250d482889459f8e8819e09f",
-				"url": "https://flex-api.twilio.com/v1/Channels/CH6442c09c93ba4d13966fa42e9b78f620",
-				"date_updated": "2022-03-08T22:38:30Z",
-				"sid": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"date_created": "2022-03-08T22:38:30Z"
-			}`),
-			httpx.NewMockResponse(200, nil, `{
-				"task_sid": "WT1d187abc335f7f16ff050a66f9b6a6b2",
-				"flex_flow_sid": "FOedbb8c9e54f04afaef409246f728a44d",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"user_sid": "USf4015a97250d482889459f8e8819e09f",
-				"url": "https://flex-api.twilio.com/v1/Channels/CH6442c09c93ba4d13966fa42e9b78f620",
-				"date_updated": "2022-03-08T22:38:30Z",
-				"sid": "CH6442c09c93ba4d13966fa42e9b78f620",
-				"date_created": "2022-03-08T22:38:30Z"
-			}`),
+			httpx.NewMockResponse(200, nil, `{"sid":"UO22222222222222222222222222222222","status":"closed"}`),
 		},
-		"https://flex-api.twilio.com/v1/Channels/CH8692e17c93ba4d13966fa42e9b78f853": {
-			httpx.NewMockResponse(200, nil, `{
-				"task_sid": "WT1d187abc335f7f16ff050a66f9b6a6b2",
-				"flex_flow_sid": "FOedbb8c9e54f04afaef409246f728a44d",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"user_sid": "USf4015a97250d482889459f8e8819e09f",
-				"url": "https://flex-api.twilio.com/v1/Channels/CH8692e17c93ba4d13966fa42e9b78f853",
-				"date_updated": "2022-03-08T22:38:30Z",
-				"sid": "CH8692e17c93ba4d13966fa42e9b78f853",
-				"date_created": "2022-03-08T22:38:30Z"
-			}`),
-		},
-		fmt.Sprintf("https://taskrouter.twilio.com/v1/Workspaces/%s/Tasks/WT1d187abc335f7f16ff050a66f9b6a6b2", workspaceSid): {
-			httpx.NewMockResponse(200, nil, `{
-				"workspace_sid": "WS954611f5aebc7672d71de836c0179113",
-				"assignment_status": "completed",
-				"date_updated": "2022-03-09T21:57:00Z",
-				"task_queue_entered_date": "2022-03-08T22:38:30Z",
-				"age": 83910,
-				"sid": "WT1d187abc335f7f16ff050a66f9b6a6b2",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"priority": 0,
-				"url": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113/Tasks/WT1d187abc335f7f16ff050a66f9b6a6b2",
-				"reason": "resolved",
-				"task_queue_sid": "WQa9e71cb17d52c8b75e4934b75e3297bc",
-				"workflow_friendly_name": "Assign to Anyone",
-				"timeout": 86400,
-				"attributes": "{\"channelSid\":\"CH6442c09c93ba4d13966fa42e9b78f620\",\"name\":\"dummy user\",\"channelType\":\"web\"}",
-				"date_created": "2022-03-08T22:38:30Z",
-				"task_channel_sid": "TCf7fafe38a5210ee6b328b2bc42a1e950",
-				"addons": "{}",
-				"task_channel_unique_name": "chat",
-				"workflow_sid": "WWfaeaff148cfdefce03443a4980149558",
-				"task_queue_friendly_name": "Everyone",
-				"links": {
-					"reservations": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113/Tasks/WT1d187abc335f7f16ff050a66f9b6a6b2/Reservations",
-					"task_queue": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113/TaskQueues/WQa9e71cb17d52c8b75e4934b75e3297bc",
-					"workspace": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113",
-					"workflow": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113/Workflows/WWfaeaff148cfdefce03443a4980149558"
-				}
-			}`),
-			httpx.NewMockResponse(200, nil, `{
-				"workspace_sid": "WS954611f5aebc7672d71de836c0179113",
-				"assignment_status": "completed",
-				"date_updated": "2022-03-09T21:57:00Z",
-				"task_queue_entered_date": "2022-03-08T22:38:30Z",
-				"age": 83910,
-				"sid": "WT1d187abc335f7f16ff050a66f9b6a6b2",
-				"account_sid": "AC81d44315e19372138bdaffcc13cf3b94",
-				"priority": 0,
-				"url": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113/Tasks/WT1d187abc335f7f16ff050a66f9b6a6b2",
-				"reason": "resolved",
-				"task_queue_sid": "WQa9e71cb17d52c8b75e4934b75e3297bc",
-				"workflow_friendly_name": "Assign to Anyone",
-				"timeout": 86400,
-				"attributes": "{\"channelSid\":\"CH6442c09c93ba4d13966fa42e9b78f620\",\"name\":\"dummy user\",\"channelType\":\"web\"}",
-				"date_created": "2022-03-08T22:38:30Z",
-				"task_channel_sid": "TCf7fafe38a5210ee6b328b2bc42a1e950",
-				"addons": "{}",
-				"task_channel_unique_name": "chat",
-				"workflow_sid": "WWfaeaff148cfdefce03443a4980149558",
-				"task_queue_friendly_name": "Everyone",
-				"links": {
-					"reservations": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113/Tasks/WT1d187abc335f7f16ff050a66f9b6a6b2/Reservations",
-					"task_queue": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113/TaskQueues/WQa9e71cb17d52c8b75e4934b75e3297bc",
-					"workspace": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113",
-					"workflow": "https://taskrouter.twilio.com/v1/Workspaces/WS954611f5aebc7672d71de836c0179113/Workflows/WWfaeaff148cfdefce03443a4980149558"
-				}
-			}`),
+		fmt.Sprintf("https://flex-api.twilio.com/v1/Interactions/%s/Channels/%s", interactionSid, channelSid2): {
+			httpx.NewMockResponse(200, nil, `{"sid":"UO33333333333333333333333333333333","status":"closed"}`),
 		},
 	}))
 
@@ -539,13 +276,14 @@ func TestCloseAndReopen(t *testing.T) {
 			"account_sid":      accountSid,
 			"chat_service_sid": serviceSid,
 			"workspace_sid":    workspaceSid,
+			"workflow_sid":     workflowSid,
 			"flex_flow_sid":    flexFlowSid,
 		},
 	)
 	assert.NoError(t, err)
 
-	ticket1 := models.NewTicket("88bfa1dc-be33-45c2-b469-294ecb0eba90", testdata.Org1.ID, testdata.Cathy.ID, testdata.Twilioflex.ID, "CH6442c09c93ba4d13966fa42e9b78f620", testdata.DefaultTopic.ID, "Where my cookies?", models.NilUserID, nil)
-	ticket2 := models.NewTicket("645eee60-7e84-4a9e-ade3-4fce01ae28f1", testdata.Org1.ID, testdata.Bob.ID, testdata.Twilioflex.ID, "CH8692e17c93ba4d13966fa42e9b78f853", testdata.DefaultTopic.ID, "Where my shoes?", models.NilUserID, nil)
+	ticket1 := models.NewTicket("88bfa1dc-be33-45c2-b469-294ecb0eba90", testdata.Org1.ID, testdata.Cathy.ID, testdata.Twilioflex.ID, twilioflex.FormatExternalID("CH6442c09c93ba4d13966fa42e9b78f620", interactionSid, channelSid1), testdata.DefaultTopic.ID, "Where my cookies?", models.NilUserID, nil)
+	ticket2 := models.NewTicket("645eee60-7e84-4a9e-ade3-4fce01ae28f1", testdata.Org1.ID, testdata.Bob.ID, testdata.Twilioflex.ID, twilioflex.FormatExternalID("CH8692e17c93ba4d13966fa42e9b78f853", interactionSid, channelSid2), testdata.DefaultTopic.ID, "Where my shoes?", models.NilUserID, nil)
 
 	logger := &flows.HTTPLogger{}
 	err = svc.Close([]*models.Ticket{ticket1, ticket2}, logger.Log)
